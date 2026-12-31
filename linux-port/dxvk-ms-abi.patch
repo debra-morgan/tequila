@@ -55,3 +55,15 @@ index 261d295..a09a44e 100644
  #else
  #define STDMETHOD(name) HRESULT (STDMETHODCALLTYPE *name)
  #define STDMETHOD_(type, name) type (STDMETHODCALLTYPE *name)
+diff --git a/meson.build b/meson.build
+index 27e7098..5707ac7 100644
+--- a/meson.build
++++ b/meson.build
+@@ -10,6 +10,7 @@ cc = meson.get_compiler('c')
+ dxvk_is_msvc = cpp.get_argument_syntax() == 'msvc'
+ 
+ compiler_args = [
++  '-fshort-wchar',
+   '-msse',
+   '-msse2',
+   '-msse3',

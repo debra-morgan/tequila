@@ -11,3 +11,97 @@ index 09070685..532a255b 100644
  # define WINAPI __stdcall
  # define STDMETHODCALLTYPE __stdcall
  
+diff --git a/libs/d3d12core/main.c b/libs/d3d12core/main.c
+index fa299e33..aedbdcc7 100644
+--- a/libs/d3d12core/main.c
++++ b/libs/d3d12core/main.c
+@@ -33,6 +33,9 @@
+ #include "vkd3d_debug.h"
+ #include "vkd3d_threads.h"
+ #include "vkd3d_core_interface.h"
++#ifndef _WIN32
++#include "vkd3d_dxgi.h"
++#endif
+ #include "vkd3d_platform.h"
+ 
+ #include "debug.h"
+@@ -442,6 +445,7 @@ done:
+ 
+     return hr;
+ }
++#endif
+ 
+ static VkPhysicalDevice d3d12_find_physical_device(struct vkd3d_instance *instance,
+         PFN_vkGetInstanceProcAddr pfn_vkGetInstanceProcAddr, struct DXGI_ADAPTER_DESC *adapter_desc)
+@@ -564,7 +568,6 @@ done:
+     free(vk_physical_devices);
+     return vk_physical_device;
+ }
+-#endif
+ 
+ static HRESULT vkd3d_create_instance_global(struct vkd3d_instance **out_instance)
+ {
+@@ -654,6 +657,9 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+     struct DXGI_ADAPTER_DESC adapter_desc;
+     uint32_t vr_extension_count;
+     IDXGIAdapter *dxgi_adapter;
++#else
++    struct DXGI_ADAPTER_DESC adapter_desc;
++    IDXGIAdapter *dxgi_adapter = NULL;
+ #endif
+ 
+     static const char * const device_extensions[] =
+@@ -682,13 +688,27 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+ 
+     passthrough_unix_environment("VKD3D_UNIX_ENV");
+ #else
+-    /* TODO: We need to attempt to dlopen() native DXVK DXGI and handle this more gracefully. */
++    /* tequila-linux: the adapter is native DXVK's; its description names the device. */
+     if (adapter)
+-        FIXME("Ignoring adapter.\n");
++    {
++        if (FAILED(hr = IUnknown_QueryInterface(adapter, &IID_IDXGIAdapter, (void **)&dxgi_adapter)))
++            return hr;
++        if (FAILED(hr = IDXGIAdapter_GetDesc(dxgi_adapter, &adapter_desc)))
++        {
++            IDXGIAdapter_Release(dxgi_adapter);
++            return hr;
++        }
++    }
+ #endif
+ 
+     if (FAILED(hr = vkd3d_create_instance_global(&instance)))
++    {
++#ifndef _WIN32
++        if (dxgi_adapter)
++            IDXGIAdapter_Release(dxgi_adapter);
++#endif
+         return hr;
++    }
+ 
+     memset(&device_create_info, 0, sizeof(device_create_info));
+     device_create_info.minimum_feature_level = minimum_feature_level;
+@@ -721,6 +741,13 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+         device_create_info.device_extensions = (const char *const *)extensions;
+         device_create_info.device_extension_count = len;
+     }
++#else
++    if (dxgi_adapter)
++    {
++        device_create_info.vk_physical_device = d3d12_find_physical_device(instance, vulkan_vkGetInstanceProcAddr, &adapter_desc);
++        device_create_info.parent = (IUnknown *)dxgi_adapter;
++        memcpy(&device_create_info.adapter_luid, &adapter_desc.AdapterLuid, VK_LUID_SIZE);
++    }
+ #endif
+ 
+     hr = vkd3d_create_device(&device_create_info, iid, device);
+@@ -735,6 +762,9 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+ 
+ out_release_adapter:
+     IDXGIAdapter_Release(dxgi_adapter);
++#else
++    if (dxgi_adapter)
++        IDXGIAdapter_Release(dxgi_adapter);
+ #endif
+     return hr;
+ }
