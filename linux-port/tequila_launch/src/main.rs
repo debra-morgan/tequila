@@ -13,7 +13,7 @@ fn main() {}
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
-    use tequila_launch::{Launch, PortDll, Stage, run};
+    use tequila_launch::{Launch, PortDll, Stage, run, show_progress};
 
     let mut stage = None;
     let mut data = None;
@@ -62,6 +62,10 @@ fn main() -> std::process::ExitCode {
     };
     // SAFETY: no core of a process this large; the limit is ours to lower.
     unsafe { libc::setrlimit(libc::RLIMIT_CORE, &libc::rlimit { rlim_cur: 0, rlim_max: 0 }) };
+    if runs {
+        // SAFETY: the only thread so far.
+        unsafe { show_progress() };
+    }
     // SAFETY: the user names the title to run; nothing else is mapped.
     match unsafe { run(&Launch { stage, exe, title, data, shaders, port, relocated, arguments }) } {
         Ok(()) => ExitCode::SUCCESS,

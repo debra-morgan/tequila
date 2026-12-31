@@ -7,6 +7,10 @@ use yeet_loader::pe::ImportSymbol;
 use yeet_loader::thread::set_last_error;
 use yeet_loader::{ImportResolver, Provenance, Resolution};
 
+use crate::processes::{
+    CloseHandle, CreateProcessW, GetProcessId, MapViewOfFile, OpenProcess, TerminateProcess, UnmapViewOfFile, WaitForSingleObject,
+};
+
 type Bool = i32;
 type Handle = usize;
 const TRUE: Bool = 1;
@@ -43,7 +47,8 @@ table! {
         PrefetchVirtualMemory, VirtualLock, VirtualUnlock, FlushInstructionCache, WriteProcessMemory, GetExitCodeProcess,
         QueryThreadCycleTime, SetCurrentDirectoryW, GetDriveTypeW, SetProcessWorkingSetSize, K32EmptyWorkingSet,
         K32EnumProcessModules, CreateFileMappingW, GetOverlappedResultEx, VirtualAlloc2,
-        CancelWaitableTimer;
+        CancelWaitableTimer, CreateProcessW, OpenProcess, TerminateProcess, GetProcessId, WaitForSingleObject, CloseHandle,
+        MapViewOfFile, UnmapViewOfFile;
     "advapi32": OpenProcessToken;
     "ntdll": wine_get_version;
     "user32": RegisterClassExA, PeekMessageA, DispatchMessageA, TranslateMessage, ShowWindow, CreateWindowExA, DefWindowProcA, PostMessageA, SetWindowLongPtrA, IsWindow, GetWindowRect, GetDpiForWindow, EnumDisplayMonitors,
@@ -98,7 +103,6 @@ refused! {
     "kernel32" CreateJobObjectW(a, b) -> Handle = 0, ERROR_NOT_SUPPORTED;
     "kernel32" AssignProcessToJobObject(a, b) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
     "kernel32" SetInformationJobObject(a, b, c, d) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
-    "kernel32" OpenProcess(a, b, c) -> Handle = 0, ERROR_NOT_SUPPORTED;
     // The registry is empty.
     "advapi32" RegGetValueW(a, b, c, d, e, f, g) -> u32 = FILE_NOT_FOUND, FILE_NOT_FOUND;
     // What the system says of itself.
@@ -401,11 +405,10 @@ unsafe extern "win64" fn WriteProcessMemory(process: Handle, to: usize, from: *c
 /// `code` is null or writable.
 unsafe extern "win64" fn GetExitCodeProcess(process: Handle, code: *mut u32) -> Bool {
     const STILL_ACTIVE: u32 = 259;
-    if process != THIS_PROCESS || code.is_null() {
-        return refuse(ERROR_INVALID_HANDLE);
-    }
+    let is = if process == THIS_PROCESS { Some(STILL_ACTIVE) } else { crate::processes::exit_code(process) };
+    let (Some(is), false) = (is, code.is_null()) else { return refuse(ERROR_INVALID_HANDLE) };
     // SAFETY: the caller's promise.
-    unsafe { code.write_unaligned(STILL_ACTIVE) };
+    unsafe { code.write_unaligned(is) };
     TRUE
 }
 
@@ -783,6 +786,10 @@ fn highest_room(taken: impl Iterator<Item = (usize, usize)>, lowest: usize, end:
 /// # Safety
 /// As Windows' own; the name is null or NUL-terminated.
 unsafe extern "win64" fn CreateFileMappingW(file: Handle, security: usize, protect: u32, high: u32, low: u32, name: *const u16) -> Handle {
+    // SAFETY: the caller's promise.
+    if let Some(memory) = unsafe { crate::processes::inherited_memory(file, security, u64::from(high) << 32 | u64::from(low), !name.is_null()) } {
+        return memory;
+    }
     let Some(ansi) = yeet_kernel32::export("kernel32.dll", "CreateFileMappingA") else {
         set_last_error(ERROR_NOT_SUPPORTED);
         return 0;
