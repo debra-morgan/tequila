@@ -52,7 +52,7 @@ fn rows(table: &'static str) -> HashMap<String, Row> {
 /// DLLs the title or port.dll loads by name, that exist here only as Rust functions: what answers their
 /// function names. A DLL listed here is found by `LoadLibrary`, whatever file of its name there is.
 type ByName = fn(&str) -> Option<usize>;
-const SERVED: [(&str, ByName); 2] = [("d3d12.dll", crate::d3d12::export), ("xinput1_4.dll", yeet_user32::xinput)];
+const SERVED: [(&str, ByName); 3] = [("d3d12.dll", crate::d3d12::export), ("dxgi.dll", crate::d3d12::dxgi), ("xinput1_4.dll", yeet_user32::xinput)];
 
 
 /// Gives the DLLs answered by name a module handle.
@@ -71,7 +71,7 @@ fn ours(dll: &str, symbol: &ImportSymbol) -> Resolution {
             None => Resolution::Missing,
         };
     }
-    FirstOf(&[&Kernel32, &Ucrt, &Win32, &User32]).resolve(dll, symbol)
+    FirstOf(&[&Kernel32, &Ucrt, &Win32, &User32, &crate::windows::Windows]).resolve(dll, symbol)
 }
 
 /// Answers a Windows import with the port's Linux crates, and one of port.dll that stands for a console

@@ -7,6 +7,7 @@
 //! line that names it and its caller; nothing pretends that such a call worked.
 
 #![cfg(target_os = "linux")]
+#![allow(non_snake_case)]
 
 mod answers;
 mod d3d12;
@@ -16,6 +17,7 @@ mod hook;
 mod log;
 mod stages;
 mod stop;
+mod windows;
 
 pub use data::DataFolder;
 pub use answers::{Answers, Kind, kind_of};
