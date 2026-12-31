@@ -1,0 +1,16 @@
+[package]
+name = "bcpack_ffi"
+description = "files_pc_bcpack_decode for port.dll: fast-bcpack with tables read at run time"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT OR Apache-2.0"
+
+[lib]
+# staticlib for port.dll; rlib so the tests can call the crate.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# Exact pin: the decoder's output is decided by this version and the tables file.
+fast-bcpack = "=0.2.0"

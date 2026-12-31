@@ -1,0 +1,20 @@
+[package]
+name = "yeet_xg"
+description = "xg_xs.dll on PC: larp's xg module (larp-hle modules/xg.rs, unchanged) and a C ABI over larp_formats::texture for port.dll"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+# Copies larp code (GPL-3.0-or-later, rust/larp/LICENSE).
+license = "GPL-3.0-or-later"
+
+[lib]
+# staticlib for port.dll; rlib so the tests can call the crate.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+larp-formats.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

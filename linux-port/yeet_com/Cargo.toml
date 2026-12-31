@@ -1,0 +1,17 @@
+[package]
+name = "yeet_com"
+description = "COM objects in Rust for the Vulkan backend's D3D12 stand-ins (PengVIn's pengvin-win32 com.rs): GUIDs, HRESULTs, reference counts, vtables"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+# Copies PengVIn code (GPL-3.0-or-later, rust/pengvin/LICENSE).
+license = "GPL-3.0-or-later"
+
+[lib]
+# rlib only: linked into yeet_vkqueue's and yeet_vkres's staticlibs (the same object in each, as
+# std's; the linker takes the first).
+crate-type = ["rlib"]
+
+[lints]
+workspace = true

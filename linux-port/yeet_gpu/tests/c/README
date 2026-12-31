@@ -1,0 +1,25 @@
+(view_words_dump.c, step 1's proof, was removed with rust/yeet_gpu/src/views.rs: the stride
+words are larp's own code in rust/yeet_larp now, notes/rust-port.md.)
+
+-static: the staticlib catches panics (catch_unwind), so it needs libunwind; port.dll links it
+statically too (tools/build.py). -force:unresolved: the staticlib is one object, and its GPU
+allocator wrapper (src/alloc/ffi.rs) calls C of port.dll that a dumper does not link
+(pc_gfx_log, pc_retire_passed, ...). The dumpers never reach those calls; lld warns and links.
+
+apu_heap_dump.c writes ../data/apu_heap_c.txt and, with the argument "wrap", ../data/apu_heap_wrap_c.txt
+(notes/rust-port.md "RAM allocators"):
+
+  git show d6e7db9:src/audio/apu_heap_pc.c > $S/apu_heap_pc.c
+  git show d6e7db9:src/audio/audio_pc.h > $S/audio_pc.h
+  /opt/llvm-mingw/bin/x86_64-w64-mingw32-clang -O1 -DOLD_C -I$S -o $S/old.exe \
+      rust/yeet_gpu/tests/c/apu_heap_dump.c
+  WINEPREFIX=$S/pfx WINEDEBUG=-all wine $S/old.exe | tr -d '\r' > rust/yeet_gpu/tests/data/apu_heap_c.txt
+  WINEPREFIX=$S/pfx WINEDEBUG=-all wine $S/old.exe wrap | tr -d '\r' > rust/yeet_gpu/tests/data/apu_heap_wrap_c.txt
+
+Linked with the Rust, the first table is identical; the wrap table is not (the Rust refuses the
+size, E_INVALIDARG):
+
+  /opt/llvm-mingw/bin/x86_64-w64-mingw32-clang -O1 -static -Wl,-Xlink=-force:unresolved -Isrc/audio -o $S/new.exe \
+      rust/yeet_gpu/tests/c/apu_heap_dump.c \
+      rust/target/x86_64-pc-windows-gnullvm/release/libyeet_gpu.a -lntdll -luserenv -ldbghelp -lws2_32
+  WINEPREFIX=$S/pfx WINEDEBUG=-all wine $S/new.exe | tr -d '\r' | cmp - rust/yeet_gpu/tests/data/apu_heap_c.txt

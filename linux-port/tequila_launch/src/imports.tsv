@@ -1,0 +1,273 @@
+# Console-only imports and what they resolve to on PC (notes/patch.md, "Console imports").
+#
+# Every name the exe, or a DLL shipped next to it, imports from a console DLL. The PC build
+# depends on no console DLL: tools/patch.py renames each descriptor for one of these DLLs to
+# port.dll, in the exe and in patched copies of the shipped DLLs, and rewrites its names to
+# port.dll's exports. tools/titlesyms.py exports each name from port.dll as
+# imp_<dll stem>_<symbol> (an ordinal import #N as imp_<stem>_ord<N>, which patch.py turns into
+# a name import): the target where it is linked, else a generated stub that logs once and
+# returns `fail`.
+# A `dynamic` line marks a DLL that code loads by name at run time (LoadLibraryExW +
+# GetProcAddress) instead of importing: patch.py overwrites its name string with port.dll, and
+# port.dll exports its rows under their own names, for GetProcAddress.
+#
+# xmem.dll has no rows: the exe imports none of it (tools/patch.py DROPPED_IMPORTS), and the
+# shipped DLLs' imports of it map to port.dll exports named for what they do on PC
+# (tools/patch.py MEM_IMPORTS, src/port/exports.def; notes/no-xmem.md). patch.py refuses an
+# xmem.dll row here.
+# dll	symbol	target (C function in port.dll, or - for none)	fail (C type, value)	who imports it
+dynamic	xgameruntime.dll
+
+d3d12_xs.dll	D3D12SerializeRootSignature	pc_gfx_serialize_root_signature	HRESULT, E_NOTIMPL	(none today; graphics provides it)
+d3d12_xs.dll	D3D12SerializeVersionedRootSignature	pc_gfx_serialize_versioned_root_signature	HRESULT, E_NOTIMPL	exe, XboxBvhBuilder
+d3d12_xs.dll	D3D12CreateRootSignatureDeserializer	pc_gfx_create_root_signature_deserializer	HRESULT, E_NOTIMPL	fidelityfx upscaler
+d3d12_xs.dll	D3D12XboxCreateDevice	pc_gfx_xbox_create_device	HRESULT, E_NOTIMPL	exe
+d3d12_xs.dll	D3D12ConfigureVirtualMemoryX	pc_gfx_configure_virtual_memory_x	HRESULT, S_OK	exe
+
+AcpHal.dll	AcpHalCreate	acp_pc_create	HRESULT, E_NOTIMPL	exe
+AcpHal.dll	AcpHalAllocateShapeContexts	acp_pc_allocate_shape_contexts	HRESULT, E_NOTIMPL	exe
+AcpHal.dll	AcpHalReleaseShapeContexts	acp_pc_release_shape_contexts	HRESULT, E_NOTIMPL	exe
+AcpHal.dll	ApuCreateHeap	apu_pc_create_heap	HRESULT, E_NOTIMPL	exe
+AcpHal.dll	ApuAlloc	apu_pc_alloc	HRESULT, E_NOTIMPL	exe
+AcpHal.dll	ApuFree	apu_pc_free	HRESULT, E_NOTIMPL	exe
+AcpHal.dll	ApuIsVirtualAddressValid	apu_pc_is_valid	BOOL, FALSE	exe
+AcpHal.dll	ApuMapApuAddress	apu_pc_map_apu	void *, NULL	exe
+AcpHal.dll	ApuMapVirtualAddress	apu_pc_map_virtual	DWORD, 0	exe
+
+xapu.dll	XApuConnect	xapu_pc_connect	HRESULT, E_NOTIMPL	exe
+xapu.dll	XApuDisconnect	xapu_pc_disconnect	HRESULT, E_NOTIMPL	exe
+xapu.dll	XApuEnqueueCommand	xapu_pc_enqueue	HRESULT, E_NOTIMPL	exe
+xapu.dll	XApuDequeueResult	xapu_pc_dequeue	HRESULT, E_NOTIMPL	exe
+xapu.dll	XApuGetResultCount	xapu_pc_result_count	UINT32, 0	exe
+
+chad.dll	XDspConnectWithMaximumStreamLimit	xdsp_pc_connect	HRESULT, E_NOTIMPL	exe
+chad.dll	XDspDisconnect	xdsp_pc_disconnect	HRESULT, E_NOTIMPL	exe
+chad.dll	XDspActivate	xdsp_pc_activate	HRESULT, E_NOTIMPL	exe
+chad.dll	XDspDeactivate	xdsp_pc_deactivate	HRESULT, E_NOTIMPL	exe
+chad.dll	XDspSubmitCommand	xdsp_pc_submit	HRESULT, E_NOTIMPL	exe
+
+XCRDAPI.dll	DStorageGetFactory	PC_DStorageGetFactory	HRESULT, E_NOTIMPL	exe
+
+xg_xs.dll	XGCreateTextureComputer	yeet_xg_create_texture_computer	HRESULT, E_NOTIMPL	exe
+xg_xs.dll	XGSuggestSwizzleMode	yeet_xg_suggest_swizzle_mode	HRESULT, E_NOTIMPL	exe
+
+# GameInput.dll exists on PC (an optional redistributable; Wine has a builtin), but the title
+# uses the v0 contract and src/input supplies its own IGameInput, so the import is not left to it.
+# The descriptor is renamed like the others; input_pc loads the real GameInput.dll by name
+# when it needs it. The ordinal stays #1 here; patch.py imports it as imp_gameinput_ord1.
+GameInput.dll	#1	port_GameInputCreate	HRESULT, E_NOTIMPL	exe
+
+# The GDK stub's run-time load (notes/runtime.md "The mechanism"): the exe's copy is rewritten
+# (FUN_1455e29dc); libHttpClient.GDK.dll and XCurl.dll keep their own copies.
+xgameruntime.dll	QueryApiImpl	xrt_pc_QueryApiImpl	HRESULT, E_NOTIMPL	libHttpClient.GDK, XCurl (GetProcAddress)
+xgameruntime.dll	InitializeApiImpl	xrt_pc_InitializeApiImpl	HRESULT, E_NOTIMPL	libHttpClient.GDK, XCurl (GetProcAddress)
+xgameruntime.dll	InitializeApiImplEx	xrt_pc_InitializeApiImplEx	HRESULT, E_NOTIMPL	libHttpClient.GDK, XCurl (GetProcAddress)
+xgameruntime.dll	InitializeApiImplEx2	xrt_pc_InitializeApiImplEx2	HRESULT, E_NOTIMPL	libHttpClient.GDK, XCurl (GetProcAddress)
+xgameruntime.dll	UninitializeApiImpl	xrt_pc_UninitializeApiImpl	void, 	libHttpClient.GDK, XCurl (GetProcAddress)
+xgameruntime.dll	XErrorReport	XErrorReport	void, 	libHttpClient.GDK, XCurl (GetProcAddress)
+
+# Windows DLLs in Rust (rust/yeet_win32, from PengVIn), not console ones: every name the exe or a
+# shipped DLL imports from them needs a row.
+winhttp.dll	WinHttpAddRequestHeaders	pw32_WinHttpAddRequestHeaders	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpCloseHandle	pw32_WinHttpCloseHandle	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpConnect	pw32_WinHttpConnect	HANDLE, NULL	exe or shipped DLLs
+winhttp.dll	WinHttpCrackUrl	pw32_WinHttpCrackUrl	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpOpen	pw32_WinHttpOpen	HANDLE, NULL	exe or shipped DLLs
+winhttp.dll	WinHttpOpenRequest	pw32_WinHttpOpenRequest	HANDLE, NULL	exe or shipped DLLs
+winhttp.dll	WinHttpQueryDataAvailable	pw32_WinHttpQueryDataAvailable	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpQueryHeaders	pw32_WinHttpQueryHeaders	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpQueryOption	pw32_WinHttpQueryOption	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpReadData	pw32_WinHttpReadData	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpReceiveResponse	pw32_WinHttpReceiveResponse	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpSendRequest	pw32_WinHttpSendRequest	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpSetOption	pw32_WinHttpSetOption	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpSetStatusCallback	pw32_WinHttpSetStatusCallback	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpSetTimeouts	pw32_WinHttpSetTimeouts	BOOL, FALSE	exe or shipped DLLs
+winhttp.dll	WinHttpWriteData	pw32_WinHttpWriteData	BOOL, FALSE	exe or shipped DLLs
+bcrypt.dll	BCryptCloseAlgorithmProvider	pw32_BCryptCloseAlgorithmProvider	LONG, 0xC00000BB	exe or shipped DLLs
+bcrypt.dll	BCryptGenRandom	pw32_BCryptGenRandom	LONG, 0xC00000BB	exe or shipped DLLs
+bcrypt.dll	BCryptOpenAlgorithmProvider	pw32_BCryptOpenAlgorithmProvider	LONG, 0xC00000BB	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoInitializeEx	pw32_CoInitializeEx	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoUninitialize	pw32_CoUninitialize	void, 0	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoCreateInstance	pw32_CoCreateInstance	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoTaskMemAlloc	pw32_CoTaskMemAlloc	void *, NULL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoTaskMemFree	pw32_CoTaskMemFree	void, 0	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoAddRefServerProcess	pw32_CoAddRefServerProcess	ULONG, 0	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoReleaseServerProcess	pw32_CoReleaseServerProcess	ULONG, 0	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoCreateFreeThreadedMarshaler	pw32_CoCreateFreeThreadedMarshaler	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoGetApartmentType	pw32_CoGetApartmentType	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoGetContextToken	pw32_CoGetContextToken	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoGetInterfaceAndReleaseStream	pw32_CoGetInterfaceAndReleaseStream	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoGetObjectContext	pw32_CoGetObjectContext	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoMarshalInterThreadInterfaceInStream	pw32_CoMarshalInterThreadInterfaceInStream	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	CoCreateGuid	pw32_CoCreateGuid	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	StringFromGUID2	pw32_StringFromGUID2	int, 0	exe or shipped DLLs
+api-ms-win-core-com-l1-1-0.dll	PropVariantClear	pw32_PropVariantClear	HRESULT, E_NOTIMPL	exe or shipped DLLs
+api-ms-win-core-profile-l1-1-0.dll	QueryPerformanceCounter	pw32_QueryPerformanceCounter	BOOL, FALSE	exe or shipped DLLs
+api-ms-win-core-profile-l1-1-0.dll	QueryPerformanceFrequency	pw32_QueryPerformanceFrequency	BOOL, FALSE	exe or shipped DLLs
+api-ms-win-core-sysinfo-l1-1-0.dll	GlobalMemoryStatusEx	pw32_GlobalMemoryStatusEx	BOOL, FALSE	exe or shipped DLLs
+api-ms-win-core-sysinfo-l1-1-0.dll	GetLogicalProcessorInformation	pw32_GetLogicalProcessorInformation	BOOL, FALSE	exe or shipped DLLs
+api-ms-win-core-sysinfo-l1-1-0.dll	GetLocalTime	pw32_GetLocalTime	void, 	exe or shipped DLLs
+api-ms-win-core-sysinfo-l1-1-0.dll	GetSystemTime	pw32_GetSystemTime	void, 	exe or shipped DLLs
+api-ms-win-core-sysinfo-l1-1-0.dll	GetSystemTimeAsFileTime	pw32_GetSystemTimeAsFileTime	void, 	exe or shipped DLLs
+api-ms-win-core-sysinfo-l1-1-0.dll	GetTickCount64	pw32_GetTickCount64	unsigned long long, 0	exe or shipped DLLs
+api-ms-win-core-sysinfo-l1-1-0.dll	GetTickCount	pw32_GetTickCount	unsigned int, 0	exe or shipped DLLs
+api-ms-win-core-sysinfo-l1-2-0.dll	GetSystemTimePreciseAsFileTime	pw32_GetSystemTimePreciseAsFileTime	void, 	exe or shipped DLLs
+api-ms-win-core-timezone-l1-1-0.dll	FileTimeToSystemTime	pw32_FileTimeToSystemTime	BOOL, FALSE	exe or shipped DLLs
+api-ms-win-core-timezone-l1-1-0.dll	SystemTimeToFileTime	pw32_SystemTimeToFileTime	BOOL, FALSE	exe or shipped DLLs
+api-ms-win-core-datetime-l1-1-1.dll	GetDateFormatEx	pw32_GetDateFormatEx	int, 0	exe or shipped DLLs
+api-ms-win-core-datetime-l1-1-1.dll	GetTimeFormatEx	pw32_GetTimeFormatEx	int, 0	exe or shipped DLLs
+mfplat.dll	MFCreateAttributes	pw32_MFCreateAttributes	HRESULT, E_NOTIMPL	exe
+mfplat.dll	MFCreateMediaType	pw32_MFCreateMediaType	HRESULT, E_NOTIMPL	exe
+mfplat.dll	MFCreateSourceResolver	pw32_MFCreateSourceResolver	HRESULT, E_NOTIMPL	exe
+mfplat.dll	MFShutdown	pw32_MFShutdown	HRESULT, E_NOTIMPL	exe
+mfplat.dll	MFStartup	pw32_MFStartup	HRESULT, E_NOTIMPL	exe
+mfplat.dll	MFGetSystemTime	pw32_MFGetSystemTime	long long, 0	exe
+mfreadwrite.dll	MFCreateSourceReaderFromMediaSource	pw32_MFCreateSourceReaderFromMediaSource	HRESULT, E_NOTIMPL	exe
+ws2_32.dll	#1	pw32_accept	size_t, ~(size_t)0	exe (accept)
+ws2_32.dll	#2	pw32_bind	int, -1	exe (bind)
+ws2_32.dll	#3	pw32_closesocket	int, -1	exe (closesocket)
+ws2_32.dll	#4	pw32_connect	int, -1	exe (connect)
+ws2_32.dll	#6	pw32_getsockname	int, -1	exe (getsockname)
+ws2_32.dll	#7	pw32_getsockopt	int, -1	exe (getsockopt)
+ws2_32.dll	#9	pw32_htons	unsigned short, 0	exe (htons)
+ws2_32.dll	#10	pw32_ioctlsocket	int, -1	exe (ioctlsocket)
+ws2_32.dll	#11	pw32_inet_addr	unsigned, 0xFFFFFFFFu	exe (inet_addr)
+ws2_32.dll	#13	pw32_listen	int, -1	exe (listen)
+ws2_32.dll	#16	pw32_recv	int, -1	exe (recv)
+ws2_32.dll	#17	pw32_recvfrom	int, -1	exe (recvfrom)
+ws2_32.dll	#18	pw32_select	int, -1	exe (select)
+ws2_32.dll	#19	pw32_send	int, -1	exe (send)
+ws2_32.dll	#20	pw32_sendto	int, -1	exe (sendto)
+ws2_32.dll	#21	pw32_setsockopt	int, -1	exe (setsockopt)
+ws2_32.dll	#22	pw32_shutdown	int, -1	exe (shutdown)
+ws2_32.dll	#23	pw32_socket	size_t, ~(size_t)0	exe (socket)
+ws2_32.dll	#52	pw32_gethostbyname	void *, NULL	exe (gethostbyname)
+ws2_32.dll	#57	pw32_gethostname	int, -1	exe (gethostname)
+ws2_32.dll	#111	pw32_WSAGetLastError	int, 0	exe (WSAGetLastError)
+ws2_32.dll	#115	pw32_WSAStartup	int, -1	exe (WSAStartup)
+ws2_32.dll	#151	pw32___WSAFDIsSet	int, 0	exe (__WSAFDIsSet)
+ws2_32.dll	getaddrinfo	pw32_getaddrinfo	int, 11001	exe
+ws2_32.dll	freeaddrinfo	pw32_freeaddrinfo	void, 0	exe
+api-ms-win-core-psm-appnotify-l1-1-0.dll	RegisterAppStateChangeNotification	pw32_RegisterAppStateChangeNotification	unsigned int, 87	exe, XCurl
+api-ms-win-core-psm-appnotify-l1-1-0.dll	UnregisterAppStateChangeNotification	pw32_UnregisterAppStateChangeNotification	void, 0	exe, XCurl
+api-ms-win-core-psm-appnotify-l1-1-1.dll	RegisterAppConstrainedChangeNotification	pw32_RegisterAppConstrainedChangeNotification	unsigned int, 87	exe
+api-ms-win-core-psm-appnotify-l1-1-1.dll	UnregisterAppConstrainedChangeNotification	pw32_UnregisterAppConstrainedChangeNotification	void, 0	exe
+
+# The C runtime's functions that keep no state shared with the other DLLs (rust/yeet_win32/src/crt,
+# notes/crt.md). A `partial` line marks a DLL of which only the exe's imports with a row here move;
+# the exe's others and the shipped DLLs stay on the DLL itself. These rows have no stub: build.py
+# stops when the target is missing.
+partial	api-ms-win-crt-math-l1-1-0.dll
+partial	api-ms-win-crt-string-l1-1-0.dll
+partial	api-ms-win-crt-convert-l1-1-0.dll
+partial	api-ms-win-crt-utility-l1-1-0.dll
+partial	api-ms-win-crt-time-l1-1-0.dll
+partial	api-ms-win-crt-stdio-l1-1-0.dll
+partial	VCRUNTIME140.dll
+api-ms-win-crt-math-l1-1-0.dll	acosf	pw32_acosf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	asinf	pw32_asinf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	atan2f	pw32_atan2f	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	atanf	pw32_atanf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	cbrtf	pw32_cbrtf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	ceilf	pw32_ceilf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	cosf	pw32_cosf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	erff	pw32_erff	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	exp2f	pw32_exp2f	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	expf	pw32_expf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	fmodf	pw32_fmodf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	log10f	pw32_log10f	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	log2f	pw32_log2f	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	logf	pw32_logf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	modff	pw32_modff	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	nextafterf	pw32_nextafterf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	nexttowardf	pw32_nexttowardf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	powf	pw32_powf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	remainderf	pw32_remainderf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	sinf	pw32_sinf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	sinhf	pw32_sinhf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	tanf	pw32_tanf	float, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	acos	pw32_acos	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	asin	pw32_asin	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	atan	pw32_atan	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	atan2	pw32_atan2	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	cos	pw32_cos	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	exp	pw32_exp	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	exp2	pw32_exp2	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	fmod	pw32_fmod	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	log	pw32_log	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	log2	pw32_log2	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	modf	pw32_modf	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	pow	pw32_pow	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	sin	pw32_sin	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	tan	pw32_tan	double, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	_dtest	pw32__dtest	short, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	_fdtest	pw32__fdtest	short, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	_fdsign	pw32__fdsign	int, 0	exe
+api-ms-win-crt-math-l1-1-0.dll	lroundf	pw32_lroundf	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	_stricmp	pw32__stricmp	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	_strnicmp	pw32__strnicmp	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	_wcsicoll	pw32__wcsicoll	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	_wcsnicmp	pw32__wcsnicmp	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	isalnum	pw32_isalnum	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	isalpha	pw32_isalpha	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	isdigit	pw32_isdigit	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	islower	pw32_islower	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	isspace	pw32_isspace	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	isxdigit	pw32_isxdigit	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	strcat_s	pw32_strcat_s	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	strcmp	pw32_strcmp	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	strcpy_s	pw32_strcpy_s	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	strncmp	pw32_strncmp	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	strncpy_s	pw32_strncpy_s	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	tolower	pw32_tolower	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	toupper	pw32_toupper	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	wcscat_s	pw32_wcscat_s	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	wcscmp	pw32_wcscmp	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	wcscoll	pw32_wcscoll	int, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	strcspn	pw32_strcspn	size_t, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	strlen	pw32_strlen	size_t, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	wcslen	pw32_wcslen	size_t, 0	exe
+api-ms-win-crt-string-l1-1-0.dll	strcat	pw32_strcat	void *, NULL	exe
+api-ms-win-crt-string-l1-1-0.dll	strcpy	pw32_strcpy	void *, NULL	exe
+api-ms-win-crt-string-l1-1-0.dll	strncat	pw32_strncat	void *, NULL	exe
+api-ms-win-crt-string-l1-1-0.dll	strncpy	pw32_strncpy	void *, NULL	exe
+api-ms-win-crt-string-l1-1-0.dll	strpbrk	pw32_strpbrk	void *, NULL	exe
+api-ms-win-crt-string-l1-1-0.dll	strtok	pw32_strtok	void *, NULL	exe
+api-ms-win-crt-string-l1-1-0.dll	strtok_s	pw32_strtok_s	void *, NULL	exe
+api-ms-win-crt-string-l1-1-0.dll	wcsncpy	pw32_wcsncpy	void *, NULL	exe
+api-ms-win-crt-convert-l1-1-0.dll	_itoa	pw32__itoa	void *, NULL	exe
+api-ms-win-crt-convert-l1-1-0.dll	_strtoi64	pw32__strtoi64	long long, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	atoll	pw32_atoll	long long, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	strtoll	pw32__strtoi64	long long, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	_strtoui64	pw32__strtoui64	unsigned long long, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	strtoull	pw32__strtoui64	unsigned long long, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	atof	pw32_atof	double, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	strtod	pw32_strtod	double, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	strtof	pw32_strtof	float, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	atoi	pw32_atoi	int, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	strtol	pw32_strtol	int, 0	exe
+api-ms-win-crt-convert-l1-1-0.dll	strtoul	pw32_strtoul	unsigned int, 0	exe
+api-ms-win-crt-utility-l1-1-0.dll	bsearch	pw32_bsearch	void *, NULL	exe
+api-ms-win-crt-utility-l1-1-0.dll	qsort	pw32_qsort	void, 0	exe
+api-ms-win-crt-utility-l1-1-0.dll	srand	pw32_srand	void, 0	exe
+api-ms-win-crt-utility-l1-1-0.dll	rand	pw32_rand	int, 0	exe
+api-ms-win-crt-time-l1-1-0.dll	_difftime64	pw32__difftime64	double, 0	exe
+api-ms-win-crt-time-l1-1-0.dll	_gmtime64	pw32__gmtime64	void *, NULL	exe
+api-ms-win-crt-time-l1-1-0.dll	_gmtime64_s	pw32__gmtime64_s	int, 0	exe
+api-ms-win-crt-time-l1-1-0.dll	_mkgmtime64	pw32__mkgmtime64	long long, 0	exe
+api-ms-win-crt-time-l1-1-0.dll	_time64	pw32__time64	long long, 0	exe
+api-ms-win-crt-stdio-l1-1-0.dll	__stdio_common_vsnwprintf_s	pw32___stdio_common_vsnwprintf_s	int, -1	exe
+api-ms-win-crt-stdio-l1-1-0.dll	__stdio_common_vsprintf	pw32___stdio_common_vsprintf	int, -1	exe
+api-ms-win-crt-stdio-l1-1-0.dll	__stdio_common_vsprintf_s	pw32___stdio_common_vsprintf_s	int, -1	exe
+api-ms-win-crt-stdio-l1-1-0.dll	__stdio_common_vsscanf	pw32___stdio_common_vsscanf	int, -1	exe
+api-ms-win-crt-stdio-l1-1-0.dll	__stdio_common_vswprintf	pw32___stdio_common_vswprintf	int, -1	exe
+api-ms-win-crt-stdio-l1-1-0.dll	__stdio_common_vswprintf_s	pw32___stdio_common_vswprintf_s	int, -1	exe
+api-ms-win-crt-stdio-l1-1-0.dll	__stdio_common_vswscanf	pw32___stdio_common_vswscanf	int, -1	exe
+VCRUNTIME140.dll	memchr	pw32_memchr	void *, NULL	exe
+VCRUNTIME140.dll	memset	pw32_memset	void *, NULL	exe
+VCRUNTIME140.dll	strchr	pw32_strchr	void *, NULL	exe
+VCRUNTIME140.dll	strrchr	pw32_strrchr	void *, NULL	exe
+VCRUNTIME140.dll	strstr	pw32_strstr	void *, NULL	exe
+VCRUNTIME140.dll	wcsrchr	pw32_wcsrchr	void *, NULL	exe
+VCRUNTIME140.dll	memcmp	pw32_memcmp	int, 0	exe

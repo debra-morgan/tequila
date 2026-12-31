@@ -1,0 +1,14 @@
+[package]
+name = "yeet_gpu"
+description = "The PC GPU layer of port.dll, moved from C step by step (notes/rust-port.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT OR Apache-2.0"
+
+[lib]
+# staticlib for port.dll; rlib so the tests can call the crate.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]

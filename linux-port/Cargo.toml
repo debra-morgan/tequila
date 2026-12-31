@@ -1,0 +1,50 @@
+# The Linux side of tequila: its launcher, and yeet's modules for the Windows functions around the graphics.
+[workspace]
+resolver = "3"
+members = ["tequila_launch", "yeet_loader", "yeet_kernel32", "yeet_user32", "yeet_window", "yeet_ucrt", "yeet_win32", "yeet_com", "yeet_prompts", "bcpack_ffi", "yeet_gpu", "yeet_xg", "larp/larp-formats"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+# Inherited by larp-formats (rust/larp) and yeet_larp / yeet_xg, which copy larp code.
+license = "GPL-3.0-or-later"
+
+# larp-formats (rust/larp, copied unchanged) names its dependencies through the workspace, as
+# in larp's own Cargo.toml at rust/larp/LARP_COMMIT.
+[workspace.dependencies]
+larp-formats = { path = "larp/larp-formats" }
+thiserror = "2.0.21"
+tracing = "0.1.44"
+# yeet_larp's copy of larp-core's on_wine (src/larp/host.rs).
+windows-sys = "0.61.2"
+windows = "0.62.2"
+# Vulkan types and function tables, no loader (as PengVIn 868b0c8 crates/pengvin-vk).
+ash = { version = "0.38", default-features = false, features = ["std"] }
+blake3 = "1.8.7"
+smallvec = "1.16.6"
+zlib-rs = { version = "0.6.8", default-features = false, features = ["std"] }
+fast-bcpack = "=0.2.0"
+# Opus, as PengVIn 868b0c8 crates/pengvin-hle.
+kodecs-opus = "=0.2.0"
+# musl's math functions (yeet_win32 src/crt/math.rs).
+libm = "=0.2.16"
+# PengVIn's crates (rust/pengvin, copied unchanged) name these through the workspace, at the
+# versions in PengVIn's own Cargo.toml at rust/pengvin/PENGVIN_COMMIT.
+sha2 = "0.10.9"
+toml = "1.2.2"
+walkdir = "2.5.1"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(larp_pgo_generate)'] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+debug = 1

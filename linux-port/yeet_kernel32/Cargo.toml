@@ -1,0 +1,27 @@
+[package]
+name = "yeet_kernel32"
+description = "kernel32 on Linux: locks, waits, threads, the thread pool, files, modules by name, code pages and locales, for the DLLs yeet_loader runs without Wine (PengVIn's pengvin-win32). Linux only; empty elsewhere"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+# Copies PengVIn code (GPL-3.0-or-later, rust/pengvin/LICENSE).
+license = "GPL-3.0-or-later"
+
+# An rlib only: tools/build.py links every staticlib of the workspace into port.dll, and this
+# crate is no part of port.dll.
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"
+tracing = { workspace = true }
+yeet_loader = { path = "../yeet_loader" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+anyhow = "1.0.104"
+# The C runtime of the DLLs the tests run, and of the import lists.
+yeet_ucrt = { path = "../yeet_ucrt" }
+yeet_user32 = { path = "../yeet_user32" }
+yeet_win32 = { path = "../yeet_win32" }
+
+[lints]
+workspace = true
