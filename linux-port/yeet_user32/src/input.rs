@@ -355,7 +355,8 @@ pub(crate) extern "win64" fn SetCursor(cursor: usize) -> usize {
 
 static LOCKED: Mutex<bool> = Mutex::new(false);
 
-/// One pixel holds the pointer where it is, null lets it go. No other rectangle can be kept.
+/// Any rectangle holds the pointer where it is, null lets it go. The callers clip it (to one pixel, or to
+/// the client area) while the mouse turns the camera, and then read only how far it moved.
 ///
 /// # Safety
 /// `to` is null or a rectangle.
@@ -363,8 +364,8 @@ unsafe extern "win64" fn ClipCursor(to: *const Rect) -> Bool {
     // SAFETY: the caller's promise.
     let lock = match unsafe { to.as_ref() } {
         None => false,
-        Some(r) if (r.right - r.left, r.bottom - r.top) == (1, 1) => true,
-        Some(_) => return fail(ERROR_NOT_SUPPORTED, FALSE),
+        Some(r) if r.right > r.left && r.bottom > r.top => true,
+        Some(_) => return fail(ERROR_INVALID_PARAMETER, FALSE),
     };
     let Some(window) = window() else { return if lock { fail(ERROR_NOT_SUPPORTED, FALSE) } else { TRUE } };
     let mut locked = locked(&LOCKED);
