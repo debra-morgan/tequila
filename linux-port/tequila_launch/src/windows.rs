@@ -46,7 +46,7 @@ table! {
         CancelWaitableTimer;
     "advapi32": OpenProcessToken;
     "ntdll": wine_get_version;
-    "user32": CreateWindowExA, DefWindowProcA, PostMessageA, SetWindowLongPtrA, IsWindow, GetWindowRect, GetDpiForWindow, EnumDisplayMonitors,
+    "user32": RegisterClassExA, PeekMessageA, DispatchMessageA, TranslateMessage, ShowWindow, CreateWindowExA, DefWindowProcA, PostMessageA, SetWindowLongPtrA, IsWindow, GetWindowRect, GetDpiForWindow, EnumDisplayMonitors,
         MonitorFromRect, SetForegroundWindow, GetKeyState, GetSystemMetrics, GetSystemMetricsForDpi, GetKeyboardLayout,
         GetKeyboardLayoutList, GetMessageTime, MessageBoxW;
     "hid": HidD_GetHidGuid;
@@ -225,6 +225,8 @@ fn stem(dll: &str) -> String {
         "ucrtbase" => "crt",
         s if s.starts_with("api-ms-win-core-") => "kernel32",
         s if s.starts_with("api-ms-win-crt-") => "crt",
+        // The console's names, by which the game asks for its window.
+        s if s.starts_with("ext-ms-win-rtcore-ntuser-") => "user32",
         s => s,
     }
     .to_owned()
@@ -504,6 +506,44 @@ unsafe extern "win64" fn CreateWindowExA(
     let class = class_wide.as_ref().map_or(class.addr() as *const u16, |c| c.as_ptr());
     let name = name_wide.as_ref().map_or(std::ptr::null(), |n| n.as_ptr());
     user32!("CreateWindowExW" as Create, (more, class, name, style, x, y, width, height, parent, menu, instance, own) else 0)
+}
+
+/// `WNDCLASSEXA`, which is `WNDCLASSEXW` but for its name.
+///
+/// # Safety
+/// `class` is null or one.
+unsafe extern "win64" fn RegisterClassExA(class: *const [usize; 10]) -> u16 {
+    /// Where the class's name stands, in words.
+    const NAME: usize = 8;
+    // SAFETY: the caller's promise.
+    let Some(mut class) = (unsafe { class.as_ref() }).copied() else {
+        set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    if class[NAME] <= 0xFFFF {
+        set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    // SAFETY: as above: NUL-terminated.
+    let name: Vec<u16> = unsafe { CStr::from_ptr(class[NAME] as *const c_char) }.to_string_lossy().encode_utf16().chain([0]).collect();
+    class[NAME] = name.as_ptr() as usize;
+    user32!("RegisterClassExW" as extern "win64" fn(*const [usize; 10]) -> u16, (&class) else 0)
+}
+
+extern "win64" fn PeekMessageA(to: usize, window: usize, first: u32, last: u32, remove: u32) -> Bool {
+    user32!("PeekMessageW" as extern "win64" fn(usize, usize, u32, u32, u32) -> Bool, (to, window, first, last, remove) else FALSE)
+}
+
+extern "win64" fn DispatchMessageA(message: usize) -> isize {
+    user32!("DispatchMessageW" as extern "win64" fn(usize) -> isize, (message) else 0)
+}
+
+extern "win64" fn TranslateMessage(message: usize) -> Bool {
+    user32!("TranslateMessage" as extern "win64" fn(usize) -> Bool, (message) else FALSE)
+}
+
+extern "win64" fn ShowWindow(window: usize, how: i32) -> Bool {
+    user32!("ShowWindow" as extern "win64" fn(usize, i32) -> Bool, (window, how) else FALSE)
 }
 
 type Four = extern "win64" fn(usize, u32, usize, isize) -> isize;

@@ -61,6 +61,9 @@ pub(crate) fn serve_modules() {
     for (dll, _) in SERVED {
         yeet_loader::serve_module(dll);
     }
+    for dll in ["ucrtbase.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "ole32.dll", "combase.dll", "ws2_32.dll", "bcrypt.dll", "winmm.dll", "xaudio2_9.dll"] {
+        yeet_loader::serve_module(dll);
+    }
 }
 
 /// The port's Linux crates.
@@ -71,7 +74,8 @@ fn ours(dll: &str, symbol: &ImportSymbol) -> Resolution {
             None => Resolution::Missing,
         };
     }
-    FirstOf(&[&Kernel32, &Ucrt, &Win32, &User32, &crate::windows::Windows]).resolve(dll, symbol)
+    // (This crate's first: yeet_win32 refuses the game a window, as yeet made that itself.)
+    FirstOf(&[&crate::windows::Windows, &Kernel32, &Ucrt, &Win32, &User32]).resolve(dll, symbol)
 }
 
 /// Answers a Windows import with the port's Linux crates, and one of port.dll that stands for a console

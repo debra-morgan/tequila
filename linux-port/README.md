@@ -11,8 +11,8 @@ What does not fit is solved outside of them: in the loader, in vkd3d-proton's bu
 
 - `dxvk-ms-abi.patch`: the same for DXVK 3.2.1, of which only its DXGI is built; and Windows' 2-byte characters.
 
-State, 2026-12-31: without Wine, tequila starts, opens the card through DXVK's DXGI and vkd3d-proton, and builds its compute pipelines
-(`--until-main` with `LARP_PC_RENDER_COMPILE=10`). The game itself has not been started yet.
+State, 2026-12-31: without Wine, tequila starts the game, opens its window and shows frames; before that, it builds its compute pipelines
+(`--until-main` with `LARP_PC_RENDER_COMPILE=10`). Started with `--run --no-port`, `DXVK_WSI_DRIVER=Host`.
 
 Set for it: `TEQUILA_VKD3D` (the folder with the three libraries), `DXVK_WSI_DRIVER`, `DXVK_CONFIG="dxgi.hideNvidiaGpu = False"`,
 `VKD3D_CONFIG=pipeline_library_app_cache,no_descriptor_heap`, `LARP_PC_EH_EXTRA=0`, `LARP_GAME_DIR`, `LARP_DATA_DIR`, `LARP_CACHE_DIR`.

@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 use yeet_loader::pe::ImportSymbol;
 use yeet_loader::{ImportResolver, Resolution, image_path, main_image, module_file, module_named, proc_address};
 
+use crate::files::{ResolveMode, resolve_path};
 use crate::files::host_to_win_path;
 use crate::sync::{BOOL, FALSE, HANDLE, TRUE};
 use crate::text::{Text, read_lossy, read_text};
@@ -52,10 +53,21 @@ fn answer(dll: &str, function: &str) -> Option<usize> {
     }
 }
 
-fn load(file: &str) -> Option<usize> {
+/// The folder a name with one in it says, as tequila names the images it prepares.
+fn folder_of(name: &str) -> Option<PathBuf> {
+    if !name.contains(['\\', '/']) {
+        return None;
+    }
+    let path = resolve_path(name, ResolveMode::Existing).ok()?;
+    Some(path.parent()?.to_owned())
+}
+
+fn load(name: &str, file: &str) -> Option<usize> {
     let libraries = LIBRARIES.get()?;
+    let named = folder_of(name);
+    let folder = named.as_ref().unwrap_or(&libraries.folder);
     // SAFETY: `set_library_folder`'s promise; the title calls this on a thread with a TEB.
-    let loaded = unsafe { yeet_loader::load_late(file, &libraries.folder, &|_| true, libraries.resolver, true) };
+    let loaded = unsafe { yeet_loader::load_late(file, folder, &|_| true, libraries.resolver, true) };
     match loaded {
         Ok(found) => found.map(|(base, _)| base),
         Err(error) => {
@@ -74,7 +86,7 @@ unsafe fn find<T: Text>(name: *const T, runs_code: bool) -> HMODULE {
     };
     let file = module_file(&name);
     // The load goes first: it waits for a DLL that another thread is still starting.
-    let found = runs_code.then(|| load(&file)).flatten().or_else(|| module_named(&file));
+    let found = runs_code.then(|| load(&name, &file)).flatten().or_else(|| module_named(&file));
     match found {
         Some(base) => base as HMODULE,
         None => fail(ERROR_MOD_NOT_FOUND, std::ptr::null_mut()),

@@ -104,7 +104,7 @@ static SYSTEM: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
 
 fn system_module(file: &str) -> Option<usize> {
     let file = file.to_ascii_lowercase();
-    let ours = crate::iat_resolver::is_ours(&file) || file.starts_with("api-ms-win-core-");
+    let ours = crate::iat_resolver::is_ours(&file) || file.starts_with("api-ms-win-core-") || file.starts_with("api-ms-win-crt-");
     system_handle(file, ours)
 }
 
