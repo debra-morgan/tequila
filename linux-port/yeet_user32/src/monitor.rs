@@ -17,8 +17,8 @@ fn monitor() -> Option<Monitor> {
     }
 }
 
-/// Before there is a window (tequila makes its own as large as the screen): the first mode of the first screen the kernel has
-/// as connected, which is the screen's own size. Its rate isn't told.
+/// Before there is a window (tequila makes its own as large as the screen): the largest mode of the first screen the
+/// kernel has as connected. (The first one listed is what the screen prefers, which on a very wide one may be half of it.) Its rate isn't told.
 fn connected() -> Option<Monitor> {
     static FIRST: std::sync::OnceLock<Option<Monitor>> = std::sync::OnceLock::new();
     *FIRST.get_or_init(|| {
@@ -27,11 +27,25 @@ fn connected() -> Option<Monitor> {
         screens.iter().find_map(|screen| {
             let said = |file| std::fs::read_to_string(screen.join(file)).ok();
             said("status").filter(|status| status.trim() == "connected")?;
-            let modes = said("modes")?;
-            let (width, height) = modes.lines().next()?.split_once('x')?;
-            Some(Monitor { width: width.parse().ok()?, height: height.trim_end_matches('i').parse().ok()?, refresh_mhz: 0 })
+            let (width, height) = largest(&said("modes")?)?;
+            Some(Monitor { width, height, refresh_mhz: 0 })
         })
     })
+}
+
+/// Of the kernel's lines, such as `2560x1440` or `1920x1080i`.
+fn largest(modes: &str) -> Option<(u32, u32)> {
+    let size = |line: &str| {
+        let (width, height) = line.split_once('x')?;
+        Some((width.parse().ok()?, height.trim_end_matches('i').parse().ok()?))
+    };
+    modes.lines().filter_map(size).max_by_key(|&(width, height): &(u32, u32)| u64::from(width) * u64::from(height))
+}
+
+#[test]
+fn a_screen_is_as_large_as_its_largest_mode() {
+    assert_eq!(largest("2560x1440\n5120x1440\n5120x1440\n1920x1080i\n"), Some((5120, 1440)));
+    assert_eq!(largest(""), None);
 }
 
 extern "win64" fn MonitorFromWindow(_window: Hwnd, _flags: u32) -> usize {
