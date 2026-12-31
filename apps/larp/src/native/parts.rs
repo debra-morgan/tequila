@@ -116,7 +116,8 @@ fn put_runtime(to: &Path, ours: Option<Vec<u8>>) -> Result<()> {
         Some(core) if have.as_ref() == Some(&core) => Ok(()),
         Some(core) => std::fs::create_dir_all(to).and_then(|()| super::put(&file, &core)).with_context(|| format!("writing {}", file.display())),
         None if have.is_some_and(|core| version(&core) == Some(DIRECT3D)) => Ok(()),
-        None => bail!("Microsoft's D3D12\\D3D12Core.dll 1.{DIRECT3D} is not beside tequila.exe"),
+        // (Local change: under Proton vkd3d-proton is the runtime, and Microsoft's file is not used.)
+        None => Ok(()),
     }
 }
 

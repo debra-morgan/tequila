@@ -68,6 +68,13 @@ namespace AntiLag2DX12 {
     public:
         virtual HRESULT UpdateAntiLagState(VOID* pData) = 0;
     };
+} // namespace AntiLag2DX12
+} // namespace AMD
+#ifdef __MINGW32__
+__CRT_UUID_DECL(AMD::AntiLag2DX12::IAmdExtAntiLagApi, 0x44085fbe, 0xe839, 0x40c5, 0xbf, 0x38, 0x0e, 0xbc, 0x5a, 0xb4, 0xd0, 0xa6)
+#endif
+namespace AMD {
+namespace AntiLag2DX12 {
 
     // Context structure for the SDK. Declare a persistent object of this type *once* in your game code.
     // Ensure the contents are initialized to zero before calling Initialize() but do not modify these members directly after that.
@@ -122,7 +129,7 @@ namespace AntiLag2DX12 {
             if ( hModule )
             {
                 typedef HRESULT(__cdecl* PFNAmdExtD3DCreateInterface)( IUnknown* pOuter, REFIID riid, void** ppvObject );
-                PFNAmdExtD3DCreateInterface AmdExtD3DCreateInterface = static_cast<PFNAmdExtD3DCreateInterface>( (VOID*)GetProcAddress(hModule, "AmdExtD3DCreateInterface") );
+                PFNAmdExtD3DCreateInterface AmdExtD3DCreateInterface = reinterpret_cast<PFNAmdExtD3DCreateInterface>( (VOID*)GetProcAddress(hModule, "AmdExtD3DCreateInterface") );
                 if ( AmdExtD3DCreateInterface )
                 {
                     hr = AmdExtD3DCreateInterface( device, __uuidof(IAmdExtAntiLagApi), (void**)&context->m_pAntiLagAPI );

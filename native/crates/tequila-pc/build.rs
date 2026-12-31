@@ -226,7 +226,7 @@ fn forwarder(name: &str) {
         .args(["--crate-type", "cdylib", "--crate-name", &module, "--edition", "2021"])
         .args(["-C", "opt-level=2", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"])
         // (A debug record would name this machine's folders in the program.)
-        .args(["-C", "link-arg=/DEBUG:NONE"])
+        .args(["-C", "link-arg=-Wl,-s"])
         .arg("--target")
         .arg(var("TARGET"))
         .arg("-o")
@@ -253,7 +253,7 @@ fn main() {
     // (What stands between AMD's compiler and the program: `src/render/guard.rs`.)
     println!("cargo:rerun-if-changed=guard");
     cc::Build::new().cpp(true).file("guard/antilag.cpp").compile("tequila_antilag");
-    cc::Build::new().file("guard/seh_guard.c").compile("tequila_guard");
+    cc::Build::new().flag("-fms-extensions").file("guard/seh_guard.c").compile("tequila_guard");
     let dir = Path::new("../../locales");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = std::fs::read_dir(dir)
