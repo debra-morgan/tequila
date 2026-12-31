@@ -17,6 +17,8 @@ name = "tequila-linux"
 path = "src/main.rs"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+ash = { workspace = true }
+sha2 = { workspace = true }
 anyhow = "1.0.104"
 libc = "0.2.191"
 tracing = { workspace = true }

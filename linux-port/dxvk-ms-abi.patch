@@ -55,6 +55,32 @@ index 261d295..a09a44e 100644
  #else
  #define STDMETHOD(name) HRESULT (STDMETHODCALLTYPE *name)
  #define STDMETHOD_(type, name) type (STDMETHODCALLTYPE *name)
+diff --git a/include/native/wsi/native_host.h b/include/native/wsi/native_host.h
+new file mode 100644
+index 0000000..9eb0ab8
+--- /dev/null
++++ b/include/native/wsi/native_host.h
+@@ -0,0 +1,20 @@
++#pragma once
++
++#include <stdint.h>
++#include <vulkan/vulkan.h>
++
++/* tequila-linux: the window and the monitor of the program that loads this library, asked through functions of
++ * its own. All have the platform's C calling convention; a handle is the program's HWND. */
++struct dxvk_host {
++  /* 0 when there is no monitor known yet; the rate in thousandths of a hertz. */
++  int      (*monitor)(uint32_t* width, uint32_t* height, uint32_t* refresh);
++  int      (*is_window)(void* window);
++  int      (*is_minimized)(void* window);
++  void     (*size)(void* window, uint32_t* width, uint32_t* height);
++  void     (*resize)(void* window, uint32_t width, uint32_t height);
++  VkResult (*surface)(void* window, PFN_vkGetInstanceProcAddr get, VkInstance instance, VkSurfaceKHR* surface);
++  /* Windows' SetEvent(). */
++  int      (*set_event)(void* event);
++};
++
++extern "C" const dxvk_host* dxvk_the_host;
 diff --git a/meson.build b/meson.build
 index 27e7098..5707ac7 100644
 --- a/meson.build
@@ -67,3 +93,480 @@ index 27e7098..5707ac7 100644
    '-msse',
    '-msse2',
    '-msse3',
+diff --git a/src/dxgi/dxgi.sym b/src/dxgi/dxgi.sym
+index d527d64..bd79974 100644
+--- a/src/dxgi/dxgi.sym
++++ b/src/dxgi/dxgi.sym
+@@ -5,6 +5,7 @@
+     CreateDXGIFactory;
+     DXGIDeclareAdapterRemovalSupport;
+     DXGIGetDebugInterface1;
++    dxvk_use_host;
+ 
+   local:
+     *;
+diff --git a/src/util/util_win32_compat.h b/src/util/util_win32_compat.h
+index b706dca..38c91a2 100644
+--- a/src/util/util_win32_compat.h
++++ b/src/util/util_win32_compat.h
+@@ -22,6 +22,8 @@ inline void* GetProcAddress(HMODULE module, LPCSTR lpProcName) {
+   return dlsym(module, lpProcName);
+ }
+ 
++#include "../../include/native/wsi/native_host.h"
++
+ inline HANDLE CreateSemaphoreA(
+         SECURITY_ATTRIBUTES*  lpSemaphoreAttributes,
+         LONG                  lInitialCount,
+@@ -41,6 +43,9 @@ inline BOOL ReleaseSemaphore(
+ }
+ 
+ inline BOOL SetEvent(HANDLE hEvent) {
++  if (dxvk_the_host)
++    return dxvk_the_host->set_event(hEvent);
++
+   dxvk::Logger::warn("SetEvent not implemented.");
+   return FALSE;
+ }
+diff --git a/src/wsi/host/wsi_platform_host.cpp b/src/wsi/host/wsi_platform_host.cpp
+new file mode 100644
+index 0000000..c70b640
+--- /dev/null
++++ b/src/wsi/host/wsi_platform_host.cpp
+@@ -0,0 +1,284 @@
++#if !defined(_WIN32)
++
++#include "wsi_platform_host.h"
++
++#include "wsi/native_host.h"
++
++#include "../../util/util_string.h"
++#include "../../util/log/log.h"
++
++#include <cstring>
++
++extern "C" {
++  const dxvk_host* dxvk_the_host = nullptr;
++
++  /* Called once, before the first factory; the table stays. */
++  __attribute__((visibility("default"))) void dxvk_use_host(const dxvk_host* host) {
++    dxvk_the_host = host;
++  }
++}
++
++namespace dxvk::wsi {
++
++  static constexpr uint32_t HostMonitorId = 1;
++
++  // Before there is a window its monitor is not known: a common one then.
++  static void getHostMode(WsiMode* pMode) {
++    pMode->width        = 1920;
++    pMode->height       = 1080;
++    pMode->refreshRate  = WsiRational{ 60000, 1000 };
++    pMode->bitsPerPixel = 32;
++    pMode->interlaced   = false;
++
++    uint32_t width = 0, height = 0, refresh = 0;
++
++    if (dxvk_the_host->monitor(&width, &height, &refresh)) {
++      pMode->width  = width;
++      pMode->height = height;
++
++      if (refresh)
++        pMode->refreshRate = WsiRational{ refresh, 1000 };
++    }
++  }
++
++
++  static bool isHostMonitor(HMONITOR hMonitor) {
++    return reinterpret_cast<uintptr_t>(hMonitor) == HostMonitorId;
++  }
++
++
++  std::vector<const char *> HostWsiDriver::getInstanceExtensions() {
++    static const char* candidates[] = {
++      VK_KHR_SURFACE_EXTENSION_NAME,
++      "VK_KHR_xcb_surface",
++      "VK_KHR_wayland_surface",
++    };
++
++    Rc<vk::LibraryFn> vkl = new vk::LibraryFn();
++
++    std::vector<VkExtensionProperties> available;
++
++    if (vkl->vkEnumerateInstanceExtensionProperties) {
++      uint32_t count = 0;
++      vkl->vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
++      available.resize(count);
++      vkl->vkEnumerateInstanceExtensionProperties(nullptr, &count, available.data());
++      available.resize(count);
++    }
++
++    std::vector<const char*> result;
++
++    for (const char* name : candidates) {
++      for (const auto& ext : available) {
++        if (!std::strcmp(ext.extensionName, name)) {
++          result.push_back(name);
++          break;
++        }
++      }
++    }
++
++    return result;
++  }
++
++
++  HMONITOR HostWsiDriver::getDefaultMonitor() {
++    return enumMonitors(0);
++  }
++
++
++  HMONITOR HostWsiDriver::enumMonitors(uint32_t index) {
++    return index == 0
++      ? reinterpret_cast<HMONITOR>(uintptr_t(HostMonitorId))
++      : nullptr;
++  }
++
++
++  HMONITOR HostWsiDriver::enumMonitors(const LUID *adapterLUID[], uint32_t numLUIDs, uint32_t index) {
++    return enumMonitors(index);
++  }
++
++
++  bool HostWsiDriver::getDisplayName(
++          HMONITOR         hMonitor,
++          WCHAR            (&Name)[32]) {
++    if (!isHostMonitor(hMonitor))
++      return false;
++
++    static const char name[] = "\\\\.\\DISPLAY1"; // default display name on windows
++    std::memset(Name, 0, sizeof(Name));
++    for (size_t i = 0; i + 1 < sizeof(name); i++)
++      Name[i] = WCHAR(name[i]);
++    return true;
++  }
++
++
++  bool HostWsiDriver::getDesktopCoordinates(
++          HMONITOR         hMonitor,
++          RECT*            pRect) {
++    if (!isHostMonitor(hMonitor))
++      return false;
++
++    WsiMode mode;
++    getHostMode(&mode);
++
++    pRect->left   = 0;
++    pRect->top    = 0;
++    pRect->right  = LONG(mode.width);
++    pRect->bottom = LONG(mode.height);
++    return true;
++  }
++
++
++  bool HostWsiDriver::getDisplayMode(
++          HMONITOR         hMonitor,
++          uint32_t         modeNumber,
++          WsiMode*         pMode) {
++    if (!isHostMonitor(hMonitor) || modeNumber != 0)
++      return false;
++
++    getHostMode(pMode);
++    return true;
++  }
++
++
++  bool HostWsiDriver::getCurrentDisplayMode(
++          HMONITOR         hMonitor,
++          WsiMode*         pMode) {
++    return getDisplayMode(hMonitor, 0, pMode);
++  }
++
++
++  bool HostWsiDriver::getDesktopDisplayMode(
++          HMONITOR         hMonitor,
++          WsiMode*         pMode) {
++    return getDisplayMode(hMonitor, 0, pMode);
++  }
++
++
++  WsiEdidData HostWsiDriver::getMonitorEdid(HMONITOR hMonitor) {
++    return {};
++  }
++
++
++  void HostWsiDriver::getWindowSize(
++          HWND      hWindow,
++          uint32_t* pWidth,
++          uint32_t* pHeight) {
++    uint32_t width = 0, height = 0;
++    dxvk_the_host->size(hWindow, &width, &height);
++
++    if (pWidth)
++      *pWidth = width;
++
++    if (pHeight)
++      *pHeight = height;
++  }
++
++
++  void HostWsiDriver::resizeWindow(
++          HWND             hWindow,
++          DxvkWindowState* pState,
++          uint32_t         width,
++          uint32_t         height) {
++    dxvk_the_host->resize(hWindow, width, height);
++  }
++
++  bool HostWsiDriver::setWindowMode(
++          HMONITOR         hMonitor,
++          HWND             hWindow,
++          DxvkWindowState* pState,
++    const WsiMode&         mode) {
++    return false;
++  }
++
++
++  bool HostWsiDriver::enterFullscreenMode(
++          HMONITOR         hMonitor,
++          HWND             hWindow,
++          DxvkWindowState* pState,
++          bool             modeSwitch) {
++    return false;
++  }
++
++
++  void HostWsiDriver::saveWindowState(
++          HWND             hWindow,
++          DxvkWindowState* pState,
++          bool             saveStyle) {
++  }
++
++
++  void HostWsiDriver::restoreWindowState(
++          HWND             hWindow,
++          DxvkWindowState* pState,
++          bool             restoreCoordinates) {
++  }
++
++
++  bool HostWsiDriver::leaveFullscreenMode(
++          HWND             hWindow,
++          DxvkWindowState* pState) {
++    return true;
++  }
++
++
++  bool HostWsiDriver::restoreDisplayMode() {
++    return true;
++  }
++
++
++  HMONITOR HostWsiDriver::getWindowMonitor(HWND hWindow) {
++    return getDefaultMonitor();
++  }
++
++
++  bool HostWsiDriver::isWindow(HWND hWindow) {
++    return dxvk_the_host->is_window(hWindow);
++  }
++
++
++  bool HostWsiDriver::isMinimized(HWND hWindow) {
++    return dxvk_the_host->is_minimized(hWindow);
++  }
++
++
++  bool HostWsiDriver::isOccluded(HWND hWindow) {
++    return false;
++  }
++
++
++  void HostWsiDriver::updateFullscreenWindow(
++          HMONITOR hMonitor,
++          HWND     hWindow,
++          bool     forceTopmost) {
++
++  }
++
++
++  VkResult HostWsiDriver::createSurface(
++          HWND                      hWindow,
++          PFN_vkGetInstanceProcAddr pfnVkGetInstanceProcAddr,
++          VkInstance                instance,
++          VkSurfaceKHR*             pSurface) {
++    return dxvk_the_host->surface(hWindow, pfnVkGetInstanceProcAddr, instance, pSurface);
++  }
++
++
++  static bool createHostWsiDriver(WsiDriver **driver) {
++    if (!dxvk_the_host) {
++      Logger::err("Host WSI: dxvk_use_host was not called");
++      return false;
++    }
++
++    *driver = new HostWsiDriver();
++    return true;
++  }
++
++  WsiBootstrap HostWSI = {
++    "Host",
++    createHostWsiDriver
++  };
++
++}
++
++#endif
+diff --git a/src/wsi/host/wsi_platform_host.h b/src/wsi/host/wsi_platform_host.h
+new file mode 100644
+index 0000000..febbdfe
+--- /dev/null
++++ b/src/wsi/host/wsi_platform_host.h
+@@ -0,0 +1,106 @@
++#pragma once
++
++#include "../wsi_platform.h"
++
++namespace dxvk::wsi {
++
++  class HostWsiDriver : public WsiDriver {
++
++  public:
++
++    // Platform
++    virtual std::vector<const char *> getInstanceExtensions();
++
++    // Monitor
++    virtual HMONITOR getDefaultMonitor();
++
++    virtual HMONITOR enumMonitors(uint32_t index);
++
++    virtual HMONITOR enumMonitors(const LUID *adapterLUID[], uint32_t numLUIDs, uint32_t index);
++
++    virtual bool getDisplayName(
++            HMONITOR         hMonitor,
++            WCHAR            (&Name)[32]);
++
++    virtual bool getDesktopCoordinates(
++            HMONITOR         hMonitor,
++            RECT*            pRect);
++
++    virtual bool getDisplayMode(
++            HMONITOR         hMonitor,
++            uint32_t         modeNumber,
++            WsiMode*         pMode);
++
++    virtual bool getCurrentDisplayMode(
++            HMONITOR         hMonitor,
++            WsiMode*         pMode);
++
++    virtual bool getDesktopDisplayMode(
++            HMONITOR         hMonitor,
++            WsiMode*         pMode);
++
++    virtual WsiEdidData getMonitorEdid(HMONITOR hMonitor);
++
++    // Window
++
++    virtual void getWindowSize(
++            HWND      hWindow,
++            uint32_t* pWidth,
++            uint32_t* pWeight);
++
++    virtual void resizeWindow(
++            HWND             hWindow,
++            DxvkWindowState* pState,
++            uint32_t         width,
++            uint32_t         weight);
++
++    virtual void saveWindowState(
++            HWND             hWindow,
++            DxvkWindowState* pState,
++            bool             saveStyle);
++
++    virtual void restoreWindowState(
++            HWND             hWindow,
++            DxvkWindowState* pState,
++            bool             restoreCoordinates);
++
++    virtual bool setWindowMode(
++            HMONITOR         hMonitor,
++            HWND             hWindow,
++            DxvkWindowState* pState,
++      const WsiMode&         mode);
++
++    virtual bool enterFullscreenMode(
++            HMONITOR         hMonitor,
++            HWND             hWindow,
++            DxvkWindowState* pState,
++            [[maybe_unused]]
++            bool             modeSwitch);
++
++    virtual bool leaveFullscreenMode(
++            HWND             hWindow,
++            DxvkWindowState* pState);
++
++    virtual bool restoreDisplayMode();
++
++    virtual HMONITOR getWindowMonitor(HWND hWindow);
++
++    virtual bool isWindow(HWND hWindow);
++
++    virtual bool isMinimized(HWND hWindow);
++
++    virtual bool isOccluded(HWND hWindow);
++
++    virtual void updateFullscreenWindow(
++            HMONITOR hMonitor,
++            HWND     hWindow,
++            bool     forceTopmost);
++
++    virtual VkResult createSurface(
++            HWND                hWindow,
++            PFN_vkGetInstanceProcAddr pfnVkGetInstanceProcAddr,
++            VkInstance          instance,
++            VkSurfaceKHR*       pSurface);
++  };
++
++}
+diff --git a/src/wsi/meson.build b/src/wsi/meson.build
+index 854de61..140e314 100644
+--- a/src/wsi/meson.build
++++ b/src/wsi/meson.build
+@@ -15,6 +15,7 @@ wsi_src = [
+   'glfw/wsi_window_glfw.cpp',
+   'wayland/wsi_platform_wayland.cpp',
+   'xcb/wsi_platform_xcb.cpp',
++  'host/wsi_platform_host.cpp',
+ ]
+ 
+ wsi_deps = [ dep_displayinfo ]
+diff --git a/src/wsi/wsi_platform.cpp b/src/wsi/wsi_platform.cpp
+index f575462..bbc7384 100644
+--- a/src/wsi/wsi_platform.cpp
++++ b/src/wsi/wsi_platform.cpp
+@@ -21,6 +21,9 @@ namespace dxvk::wsi {
+ #if defined(DXVK_WSI_GLFW)
+     &GlfwWSI,
+ #endif
++#if !defined(_WIN32)
++    &HostWSI,
++#endif
+ #if defined(DXVK_WSI_XCB)
+     &XcbWSI,
+ #endif
+diff --git a/src/wsi/wsi_platform.h b/src/wsi/wsi_platform.h
+index 2dfd928..9b8055a 100644
+--- a/src/wsi/wsi_platform.h
++++ b/src/wsi/wsi_platform.h
+@@ -123,6 +123,9 @@ namespace dxvk::wsi {
+ #if defined(DXVK_WSI_GLFW)
+   extern WsiBootstrap GlfwWSI;
+ #endif
++#if !defined(_WIN32)
++  extern WsiBootstrap HostWSI;
++#endif
+ #if defined(DXVK_WSI_XCB)
+   extern WsiBootstrap XcbWSI;
+ #endif

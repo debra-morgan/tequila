@@ -1,7 +1,7 @@
 //! Windows functions tequila asks for that yeet's modules don't have. One that Linux can't do is refused with
 //! an error, as Windows refuses; it never says that something was done which was not.
 
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{CStr, c_char, c_int, c_void};
 
 use yeet_loader::pe::ImportSymbol;
 use yeet_loader::thread::set_last_error;
@@ -12,6 +12,7 @@ type Handle = usize;
 const TRUE: Bool = 1;
 const FALSE: Bool = 0;
 const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_NOACCESS: u32 = 998;
@@ -41,13 +42,20 @@ table! {
         SetPriorityClass, SetThreadInformation, SetThreadIdealProcessor, GetLargePageMinimum, GetPhysicallyInstalledSystemMemory,
         PrefetchVirtualMemory, VirtualLock, VirtualUnlock, FlushInstructionCache, WriteProcessMemory, GetExitCodeProcess,
         QueryThreadCycleTime, SetCurrentDirectoryW, GetDriveTypeW, SetProcessWorkingSetSize, K32EmptyWorkingSet,
-        K32EnumProcessModules, CreateFileMappingW, GetOverlappedResultEx;
+        K32EnumProcessModules, CreateFileMappingW, GetOverlappedResultEx, VirtualAlloc2,
+        CancelWaitableTimer;
     "advapi32": OpenProcessToken;
     "ntdll": wine_get_version;
+    "user32": CreateWindowExA, DefWindowProcA, PostMessageA, SetWindowLongPtrA, IsWindow, GetWindowRect, GetDpiForWindow, EnumDisplayMonitors,
+        MonitorFromRect, SetForegroundWindow, GetKeyState, GetSystemMetrics, GetSystemMetricsForDpi, GetKeyboardLayout,
+        GetKeyboardLayoutList, GetMessageTime, MessageBoxW;
+    "hid": HidD_GetHidGuid;
+    "bcrypt": BCryptHash;
+    "ws2_32": WSASetLastError;
     "winmm": timeEndPeriod;
     "avrt": AvSetMmThreadCharacteristicsW, AvSetMmThreadPriority;
     "user32": SetProcessDpiAwarenessContext, SetThreadDpiAwarenessContext;
-    "crt": sqrt, sqrtf, tanh, tanhf, hypot, log10, memchr, _strdup, wcscpy;
+    "crt": sqrt, sqrtf, tanh, tanhf, hypot, log10, memchr, _strdup, wcscpy, _assert;
 }
 
 /// What Linux has nothing for: each fails with the code Windows gives where it lacks it too. `arguments` only counts them.
@@ -78,6 +86,7 @@ const TRUST_E_NOSIGNATURE: i32 = 0x800B_0100_u32 as i32;
 const PDH_NO_OBJECT: u32 = 0xC000_0BB8;
 const CR_FAILURE: u32 = 0x13;
 const FILE_NOT_FOUND: u32 = 2;
+const HIDP_STATUS_INVALID: i32 = 0xC011_0001_u32 as i32;
 const ERROR_NOT_FOUND: u32 = 1168;
 
 refused! {
@@ -125,6 +134,70 @@ refused! {
     "crt" signal(a, b) -> usize = usize::MAX, ERROR_NOT_SUPPORTED;
     "crt" _fileno(a) -> i32 = -1, ERROR_NOT_SUPPORTED;
     "crt" _setmode(a, b) -> i32 = -1, ERROR_NOT_SUPPORTED;
+    // Text and icons that Windows paints: tequila's menu goes without for now.
+    "gdi32" AddFontMemResourceEx(a, b, c, d) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "gdi32" CreateBitmap(a, b, c, d, e) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "gdi32" CreateCompatibleDC(a) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "gdi32" CreateDIBSection(a, b, c, d, e, f) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "gdi32" CreateFontW(a, b, c, d, e, f, g, h, i, j, k, l, m, n) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "gdi32" CreatePen(a, b, c) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "gdi32" DeleteDC(a) -> Bool = FALSE, ERROR_INVALID_HANDLE;
+    "gdi32" DeleteObject(a) -> Bool = FALSE, ERROR_INVALID_HANDLE;
+    "gdi32" GdiFlush() -> Bool = TRUE, 0;
+    "gdi32" GetGlyphIndicesW(a, b, c, d, e) -> u32 = u32::MAX, ERROR_INVALID_HANDLE;
+    "gdi32" GetGlyphOutlineW(a, b, c, d, e, f, g) -> u32 = u32::MAX, ERROR_INVALID_HANDLE;
+    "gdi32" GetTextExtentExPointW(a, b, c, d, e, f, g) -> Bool = FALSE, ERROR_INVALID_HANDLE;
+    "gdi32" GetTextExtentPoint32W(a, b, c, d) -> Bool = FALSE, ERROR_INVALID_HANDLE;
+    "gdi32" GetTextFaceW(a, b, c) -> i32 = 0, ERROR_INVALID_HANDLE;
+    "gdi32" RoundRect(a, b, c, d, e, f, g) -> Bool = FALSE, ERROR_INVALID_HANDLE;
+    "gdi32" SelectObject(a, b) -> Handle = 0, ERROR_INVALID_HANDLE;
+    "gdi32" SetBkMode(a, b) -> i32 = 0, ERROR_INVALID_HANDLE;
+    "gdi32" SetTextColor(a, b) -> u32 = u32::MAX, ERROR_INVALID_HANDLE;
+    "gdi32" TextOutW(a, b, c, d, e) -> Bool = FALSE, ERROR_INVALID_HANDLE;
+    "user32" CreateIconIndirect(a) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "user32" DrawTextW(a, b, c, d, e) -> i32 = 0, ERROR_INVALID_HANDLE;
+    "user32" GetDC(a) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "user32" ReleaseDC(a, b) -> i32 = 0, ERROR_INVALID_HANDLE;
+    "user32" SendMessageTimeoutW(a, b, c, d, e, f, g) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "user32" SetClassLongPtrW(a, b, c) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "user32" UpdateLayeredWindow(a, b, c, d, e, f, g, h, i) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
+    "dwmapi" DwmSetWindowAttribute(a, b, c, d) -> i32 = E_NOTIMPL, ERROR_NOT_SUPPORTED;
+    // One window lives as long as the program, and has no timers.
+    "user32" DestroyWindow(a) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
+    "user32" SetTimer(a, b, c, d) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "user32" KillTimer(a, b) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
+    "user32" PostQuitMessage(a) -> () = (), ERROR_NOT_SUPPORTED;
+    "user32" TrackMouseEvent(a) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
+    // The cursor is the desktop's; the title locks it instead.
+    "user32" SetCursorPos(a, b) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
+    // Other programs' windows: none is seen.
+    "user32" FindWindowW(a, b) -> Handle = 0, FILE_NOT_FOUND;
+    "user32" GetClassNameW(a, b, c) -> i32 = 0, ERROR_NOT_SUPPORTED;
+    // Raw input comes as messages of the window; keyboards are the desktop's.
+    "user32" GetRawInputBuffer(a, b, c) -> u32 = u32::MAX, ERROR_NOT_SUPPORTED;
+    "user32" GetRegisteredRawInputDevices(a, b, c) -> u32 = u32::MAX, ERROR_NOT_SUPPORTED;
+    "user32" ActivateKeyboardLayout(a, b) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "user32" ToUnicodeEx(a, b, c, d, e, f, g) -> i32 = 0, ERROR_NOT_SUPPORTED;
+    // HID devices: none was listed, so nobody asks these.
+    "hid" HidD_FreePreparsedData(a) -> u8 = 0, ERROR_NOT_SUPPORTED;
+    "hid" HidD_GetAttributes(a, b) -> u8 = 0, ERROR_NOT_SUPPORTED;
+    "hid" HidD_GetFeature(a, b, c) -> u8 = 0, ERROR_NOT_SUPPORTED;
+    "hid" HidD_GetPreparsedData(a, b) -> u8 = 0, ERROR_NOT_SUPPORTED;
+    "hid" HidD_GetProductString(a, b, c) -> u8 = 0, ERROR_NOT_SUPPORTED;
+    "hid" HidD_GetSerialNumberString(a, b, c) -> u8 = 0, ERROR_NOT_SUPPORTED;
+    "hid" HidP_GetCaps(a, b) -> i32 = HIDP_STATUS_INVALID, ERROR_NOT_SUPPORTED;
+    "hid" HidP_GetUsages(a, b, c, d, e, f, g, h) -> i32 = HIDP_STATUS_INVALID, ERROR_NOT_SUPPORTED;
+    "hid" HidP_GetUsageValue(a, b, c, d, e, f, g, h) -> i32 = HIDP_STATUS_INVALID, ERROR_NOT_SUPPORTED;
+    "hid" HidP_GetValueCaps(a, b, c, d) -> i32 = HIDP_STATUS_INVALID, ERROR_NOT_SUPPORTED;
+    "hid" HidP_MaxUsageListLength(a, b, c) -> u32 = 0, ERROR_NOT_SUPPORTED;
+    // Shortcuts of tequila's with a plain way beside them.
+    "kernel32" MapViewOfFile3(a, b, c, d, e, f, g, h, i) -> Handle = 0, ERROR_NOT_SUPPORTED;
+    "kernel32" ReOpenFile(a, b, c, d) -> Handle = usize::MAX, ERROR_NOT_SUPPORTED;
+    "kernel32" CompareObjectHandles(a, b) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
+    "kernel32" SystemTimeToTzSpecificLocalTimeEx(a, b, c) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
+    // (Only of strings other refused functions would give.)
+    "oleaut32" SysFreeString(a) -> () = (), 0;
+    "oleaut32" SysStringLen(a) -> u32 = 0, 0;
     // Signatures of files.
     "wintrust" WinVerifyTrust(a, b, c) -> i32 = TRUST_E_NOSIGNATURE, ERROR_NOT_SUPPORTED;
     "crypt32" CryptHashCertificate2(a, b, c, d, e, f, g) -> Bool = FALSE, ERROR_NOT_SUPPORTED;
@@ -390,6 +463,283 @@ extern "win64" fn K32EmptyWorkingSet(_process: Handle) -> Bool {
     refuse(ERROR_NOT_SUPPORTED)
 }
 
+/// One of yeet's own functions, by name.
+///
+/// # Safety
+/// `F` is the function's type.
+unsafe fn yeets<F: Copy>(library: &str, function: &str) -> Option<F> {
+    const { assert!(size_of::<F>() == size_of::<usize>()) };
+    let at = if library == "user32.dll" { yeet_user32::export(library, function) } else { yeet_kernel32::export(library, function) }?;
+    // SAFETY: a function's address is as large as `F`, checked above; the caller's promise.
+    Some(unsafe { std::mem::transmute_copy(&at) })
+}
+
+/// Calls yeet's user32 function of the name, with this type; what stands after `else` when it has none.
+macro_rules! user32 {
+    ($function:literal as $kind:ty, ($($argument:expr),*) else $none:expr) => {
+        // SAFETY: the Windows function of this name has this type; the arguments are the caller's own.
+        match unsafe { yeets::<$kind>("user32.dll", $function) } {
+            Some(function) => function($($argument),*),
+            None => $none,
+        }
+    };
+}
+
+/// The class and the name in the program's code page, which is UTF-8 (`GetACP`).
+///
+/// # Safety
+/// As Windows' own.
+#[allow(clippy::too_many_arguments, reason = "Windows' own")]
+unsafe extern "win64" fn CreateWindowExA(
+    more: u32, class: *const c_char, name: *const c_char, style: u32, x: i32, y: i32, width: i32, height: i32, parent: usize, menu: usize,
+    instance: usize, own: usize,
+) -> usize {
+    type Create = extern "win64" fn(u32, *const u16, *const u16, u32, i32, i32, i32, i32, usize, usize, usize, usize) -> usize;
+    let wide = |text: *const c_char| -> Option<Vec<u16>> {
+        // (An atom stands in the low 16 bits.)
+        // SAFETY: the caller's promise: NUL-terminated.
+        (text.addr() > 0xFFFF).then(|| unsafe { CStr::from_ptr(text) }.to_string_lossy().encode_utf16().chain([0]).collect())
+    };
+    let (class_wide, name_wide) = (wide(class), wide(name));
+    let class = class_wide.as_ref().map_or(class.addr() as *const u16, |c| c.as_ptr());
+    let name = name_wide.as_ref().map_or(std::ptr::null(), |n| n.as_ptr());
+    user32!("CreateWindowExW" as Create, (more, class, name, style, x, y, width, height, parent, menu, instance, own) else 0)
+}
+
+type Four = extern "win64" fn(usize, u32, usize, isize) -> isize;
+
+extern "win64" fn DefWindowProcA(window: usize, message: u32, first: usize, second: isize) -> isize {
+    user32!("DefWindowProcW" as Four, (window, message, first, second) else 0)
+}
+
+extern "win64" fn PostMessageA(window: usize, message: u32, first: usize, second: isize) -> Bool {
+    user32!("PostMessageW" as extern "win64" fn(usize, u32, usize, isize) -> Bool, (window, message, first, second) else FALSE)
+}
+
+extern "win64" fn SetWindowLongPtrA(window: usize, index: i32, value: isize) -> isize {
+    user32!("SetWindowLongPtrW" as extern "win64" fn(usize, i32, isize) -> isize, (window, index, value) else 0)
+}
+
+extern "win64" fn IsWindow(window: usize) -> Bool {
+    yeet_user32::is_window(window).into()
+}
+
+/// The window has no frame, and its corner is the screen's.
+extern "win64" fn GetWindowRect(window: usize, to: *mut [i32; 4]) -> Bool {
+    user32!("GetClientRect" as extern "win64" fn(usize, *mut [i32; 4]) -> Bool, (window, to) else FALSE)
+}
+
+/// Sizes are pixels already.
+extern "win64" fn GetDpiForWindow(_window: usize) -> u32 {
+    96
+}
+
+fn the_monitor() -> usize {
+    user32!("MonitorFromWindow" as extern "win64" fn(usize, u32) -> usize, (0, 1) else 0)
+}
+
+/// # Safety
+/// `each` is a `MONITORENUMPROC`.
+unsafe extern "win64" fn EnumDisplayMonitors(_context: usize, _part: usize, each: Option<extern "win64" fn(usize, usize, *mut [i32; 4], isize) -> Bool>, value: isize) -> Bool {
+    let Some(each) = each else { return refuse(ERROR_INVALID_PARAMETER) };
+    let monitor = the_monitor();
+    let mut whole = [0, 0, GetSystemMetrics(0), GetSystemMetrics(1)];
+    if monitor == 0 { TRUE } else { each(monitor, 0, &mut whole, value) }
+}
+
+/// # Safety
+/// `part` is null or a `RECT`.
+unsafe extern "win64" fn MonitorFromRect(part: *const [i32; 4], otherwise: u32) -> usize {
+    // SAFETY: the caller's promise.
+    let Some(&[left, top, right, bottom]) = (unsafe { part.as_ref() }) else { return 0 };
+    let shown = left < GetSystemMetrics(0) && top < GetSystemMetrics(1) && right > 0 && bottom > 0;
+    if shown || otherwise != 0 { the_monitor() } else { 0 }
+}
+
+/// A window comes to the front by its user, or by the desktop as it opens.
+extern "win64" fn SetForegroundWindow(window: usize) -> Bool {
+    IsWindow(window)
+}
+
+/// Down or not; whether a lock key is on isn't known.
+extern "win64" fn GetKeyState(key: i32) -> i16 {
+    const DOWN: i16 = i16::MIN;
+    user32!("GetAsyncKeyState" as extern "win64" fn(i32) -> i16, (key) else 0) & DOWN
+}
+
+extern "win64" fn GetSystemMetrics(which: i32) -> i32 {
+    let mut info = [0u32; 10];
+    info[0] = size_of_val(&info) as u32;
+    if !matches!(which, 0 | 1) {
+        return 0;
+    }
+    let known = user32!("GetMonitorInfoW" as extern "win64" fn(usize, *mut u32) -> Bool, (the_monitor(), info.as_mut_ptr()) else FALSE);
+    if known == FALSE { 0 } else { info[3 + which as usize] as i32 }
+}
+
+extern "win64" fn GetSystemMetricsForDpi(which: i32, _dpi: u32) -> i32 {
+    GetSystemMetrics(which)
+}
+
+/// The US one: `MapVirtualKeyW` counts keys by their places on it.
+const LAYOUT: usize = 0x0409_0409;
+
+extern "win64" fn GetKeyboardLayout(_thread: u32) -> usize {
+    LAYOUT
+}
+
+/// # Safety
+/// `list` has room for `count`.
+unsafe extern "win64" fn GetKeyboardLayoutList(count: i32, list: *mut usize) -> i32 {
+    if count > 0 && !list.is_null() {
+        // SAFETY: the caller's promise.
+        unsafe { list.write_unaligned(LAYOUT) };
+    }
+    1
+}
+
+/// (yeet's messages carry no time.)
+extern "win64" fn GetMessageTime() -> i32 {
+    // SAFETY: a plain question of this type.
+    unsafe { yeets::<extern "win64" fn() -> u32>("kernel32.dll", "GetTickCount") }.map_or(0, |ticks| ticks() as i32)
+}
+
+/// Said on the terminal, and answered as by its first button.
+///
+/// # Safety
+/// The texts are null or NUL-terminated.
+unsafe extern "win64" fn MessageBoxW(_owner: usize, text: *const u16, title: *const u16, _kind: u32) -> i32 {
+    const IDOK: i32 = 1;
+    // SAFETY: the caller's promise.
+    let (title, text) = unsafe { (wide(title), wide(text)) };
+    eprintln!("launch: {}: {}", title.unwrap_or_default(), text.unwrap_or_default());
+    IDOK
+}
+
+/// # Safety
+/// `to` is writable.
+unsafe extern "win64" fn HidD_GetHidGuid(to: *mut [u8; 16]) {
+    // SAFETY: the caller's promise.
+    unsafe { to.write_unaligned([0xB2, 0x55, 0x1E, 0x4D, 0x6F, 0xF1, 0xCF, 0x11, 0x88, 0xCB, 0, 0x11, 0x11, 0, 0, 0x30]) };
+}
+
+/// SHA-256, the only one tequila asks for.
+///
+/// # Safety
+/// As Windows' own.
+unsafe extern "win64" fn BCryptHash(which: usize, _secret: usize, secret_size: u32, data: *const u8, size: u32, to: *mut u8, room: u32) -> i32 {
+    use sha2::Digest as _;
+    const SHA256: usize = 0x41;
+    if which != SHA256 || secret_size != 0 || room != 32 || (data.is_null() && size != 0) || to.is_null() {
+        return STATUS_NOT_SUPPORTED;
+    }
+    // SAFETY: the caller's promise; not null unless empty.
+    let data = if size == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(data, size as usize) } };
+    let sum: [u8; 32] = sha2::Sha256::digest(data).into();
+    // SAFETY: as above: 32 bytes of room.
+    unsafe { to.copy_from_nonoverlapping(sum.as_ptr(), sum.len()) };
+    0
+}
+
+extern "win64" fn WSASetLastError(code: i32) {
+    set_last_error(code as u32);
+}
+
+/// Sets it to a time that doesn't come.
+extern "win64" fn CancelWaitableTimer(timer: Handle) -> Bool {
+    type Set = extern "win64" fn(Handle, *const i64, i32, usize, usize, Bool) -> Bool;
+    /// A year, in Windows' 100 ns, counted from now.
+    const FAR: i64 = -365 * 86400 * 10_000_000;
+    // SAFETY: the Windows function of this name has this type.
+    unsafe { yeets::<Set>("kernel32.dll", "SetWaitableTimer") }.map_or(FALSE, |set| set(timer, &FAR, 0, 0, 0, FALSE))
+}
+
+/// The C runtime's: says what failed, and ends.
+///
+/// # Safety
+/// The texts are null or NUL-terminated.
+unsafe extern "win64" fn _assert(what: *const c_char, file: *const c_char, line: u32) {
+    // SAFETY: the caller's promise.
+    let said = |text: *const c_char| if text.is_null() { "?".into() } else { unsafe { CStr::from_ptr(text) }.to_string_lossy() };
+    eprintln!("launch: assertion failed: {}, {}:{line}", said(what), said(file));
+    std::process::abort();
+}
+
+/// `VirtualAlloc`, and within the addresses a parameter asks for: from the top down, as tequila wants them.
+///
+/// # Safety
+/// As Windows' own.
+unsafe extern "win64" fn VirtualAlloc2(process: Handle, base: usize, size: usize, kind: u32, access: u32, parameters: *const [u64; 2], count: u32) -> usize {
+    const ADDRESSES: u64 = 1;
+    const KIND: u64 = 0xFF;
+    const GRANULE: usize = 0x1_0000;
+    const TOP_DOWN: u32 = 0x10_0000;
+    const TRIES: usize = 16;
+    type Alloc = extern "win64" fn(usize, usize, u32, u32) -> usize;
+    // SAFETY: the Windows function of this name has this type.
+    let Some(alloc) = (unsafe { yeets::<Alloc>("kernel32.dll", "VirtualAlloc") }) else { return 0 };
+    if process != 0 && process != THIS_PROCESS {
+        set_last_error(ERROR_INVALID_HANDLE);
+        return 0;
+    }
+    let (mut lowest, mut highest, mut alignment) = (0usize, 0usize, 0usize);
+    for i in 0..count as usize {
+        // SAFETY: the caller's promise: `count` of them.
+        let [which, value] = unsafe { parameters.add(i).read_unaligned() };
+        if which & KIND != ADDRESSES {
+            set_last_error(ERROR_NOT_SUPPORTED);
+            return 0;
+        }
+        // SAFETY: a `MEM_ADDRESS_REQUIREMENTS`, by its kind.
+        [lowest, highest, alignment] = unsafe { (value as *const [usize; 3]).read_unaligned() };
+    }
+    if lowest == 0 && highest == 0 && alignment == 0 {
+        return alloc(base, size, kind, access);
+    }
+    if base != 0 || size == 0 {
+        set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let align = alignment.max(GRANULE);
+    let lowest = lowest.max(GRANULE);
+    let end = if highest == 0 { 0x7FFF_0000_0000 } else { highest + 1 };
+    for _ in 0..TRIES {
+        let Some(at) = room(lowest, end, size, align) else { break };
+        // (Another thread may have taken it since.)
+        let got = alloc(at, size, kind & !TOP_DOWN, access);
+        if got != 0 {
+            return got;
+        }
+    }
+    set_last_error(ERROR_NOT_ENOUGH_MEMORY);
+    0
+}
+
+/// The highest `size` free bytes from `lowest` up to `end`, by the kernel's list of what is mapped.
+fn room(lowest: usize, end: usize, size: usize, align: usize) -> Option<usize> {
+    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+    let taken = maps.lines().filter_map(|line| {
+        let (from, to) = line.split_whitespace().next()?.split_once('-')?;
+        Some((usize::from_str_radix(from, 16).ok()?, usize::from_str_radix(to, 16).ok()?))
+    });
+    highest_room(taken, lowest, end, size, align)
+}
+
+fn highest_room(taken: impl Iterator<Item = (usize, usize)>, lowest: usize, end: usize, size: usize, align: usize) -> Option<usize> {
+    let (mut free_from, mut best) = (lowest, None);
+    let mut look = |from: usize, to: usize| {
+        if let Some(at) = to.min(end).checked_sub(size).map(|at| at / align * align).filter(|&at| at >= from) {
+            best = Some(at);
+        }
+    };
+    for (from, to) in taken {
+        look(free_from, from);
+        free_from = free_from.max(to);
+    }
+    look(free_from, end);
+    best
+}
+
 /// # Safety
 /// As Windows' own; the name is null or NUL-terminated.
 unsafe extern "win64" fn CreateFileMappingW(file: Handle, security: usize, protect: u32, high: u32, low: u32, name: *const u16) -> Handle {
@@ -568,5 +918,32 @@ unsafe extern "win64" fn wcscpy(to: *mut u16, from: *const u16) -> *mut u16 {
             return to;
         }
         i += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn room_is_the_highest_that_is_free_and_aligned() {
+        let taken = [(0x1_0000, 0x5_0000), (0x9_0000, 0xA_0000), (0xF_8000, 0x20_0000)];
+        let of = |lowest, end, size| highest_room(taken.into_iter(), lowest, end, size, 0x1_0000);
+        assert_eq!(of(0x1_0000, 0x10_0000, 0x1_0000), Some(0xE_0000));
+        assert_eq!(of(0x1_0000, 0xB_0000, 0x2_0000), Some(0x7_0000));
+        assert_eq!(of(0x1_0000, 0xB_0000, 0x4_0000), Some(0x5_0000));
+        assert_eq!(of(0x1_0000, 0x10_0000, 0x6_0000), None);
+        assert_eq!(of(0x1_0000, 0x40_0000, 0x10_0000), Some(0x30_0000));
+    }
+
+    #[test]
+    fn addresses_are_within_those_asked_for() {
+        const RESERVE: u32 = 0x2000;
+        const NO_ACCESS: u32 = 1;
+        let within = [0x1000_0000usize, 0xFFFF_FFFF, 0];
+        let parameter = [1u64, within.as_ptr() as u64];
+        // SAFETY: a plain reservation; the parameters live for the call.
+        let at = unsafe { VirtualAlloc2(0, 0, 0x100_0000, RESERVE, NO_ACCESS, &parameter, 1) };
+        assert!(at >= within[0] && at + 0x100_0000 <= within[1] + 1, "{at:#x}");
     }
 }

@@ -11,7 +11,27 @@ const HANDLE: usize = 0x1_0001;
 const NAME: &str = r"\\.\DISPLAY1";
 
 fn monitor() -> Option<Monitor> {
-    window()?.native.monitor()
+    match window() {
+        Some(window) => window.native.monitor(),
+        None => connected(),
+    }
+}
+
+/// Before there is a window (tequila makes its own as large as the screen): the first mode of the first screen the kernel has
+/// as connected, which is the screen's own size. Its rate isn't told.
+fn connected() -> Option<Monitor> {
+    static FIRST: std::sync::OnceLock<Option<Monitor>> = std::sync::OnceLock::new();
+    *FIRST.get_or_init(|| {
+        let mut screens: Vec<_> = std::fs::read_dir("/sys/class/drm").ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
+        screens.sort();
+        screens.iter().find_map(|screen| {
+            let said = |file| std::fs::read_to_string(screen.join(file)).ok();
+            said("status").filter(|status| status.trim() == "connected")?;
+            let modes = said("modes")?;
+            let (width, height) = modes.lines().next()?.split_once('x')?;
+            Some(Monitor { width: width.parse().ok()?, height: height.trim_end_matches('i').parse().ok()?, refresh_mhz: 0 })
+        })
+    })
 }
 
 extern "win64" fn MonitorFromWindow(_window: Hwnd, _flags: u32) -> usize {

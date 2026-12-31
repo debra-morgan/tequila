@@ -145,6 +145,12 @@ unsafe extern "win64" fn CreateWindowExW(
     let Some(procedure) = class.and_then(|c| locked(&CLASSES).get(&c).copied()) else {
         return fail(ERROR_CANNOT_FIND_WND_CLASS, 0);
     };
+    // Tequila's own small windows, painted by Windows' text functions: there are none, and it goes on without them.
+    const WS_EX_LAYERED: u32 = 0x8_0000;
+    if ex_style & WS_EX_LAYERED != 0 {
+        tracing::debug!("user32: a layered window is refused");
+        return fail(ERROR_NOT_SUPPORTED, 0);
+    }
     if parent != 0 || window().is_some() {
         tracing::error!("user32: a second window is refused");
         return fail(ERROR_NOT_SUPPORTED, 0);
@@ -409,4 +415,34 @@ pub(crate) fn export(function: &str) -> Option<usize> {
         IsIconic, IsZoomed, GetForegroundWindow, GetWindowThreadProcessId, SetProcessDPIAware, LoadIconW,
         LoadCursorW, DialogBoxIndirectParamW,
     )
+}
+
+// ---- for DXVK's DXGI (tequila_launch's src/host.rs)
+
+pub fn is_window(handle: usize) -> bool {
+    of(handle).is_ok()
+}
+
+pub fn is_minimized(handle: usize) -> bool {
+    of(handle).is_ok_and(|w| w.native.hidden())
+}
+
+pub fn client_size(handle: usize) -> Option<(u32, u32)> {
+    of(handle).ok().map(|w| w.native.client_size())
+}
+
+/// A full-screen window keeps its monitor's size.
+pub fn resize(handle: usize, width: u32, height: u32) {
+    if let Ok(window) = of(handle)
+        && width > 0
+        && height > 0
+        && !full_screen(window.style.load(Ordering::Relaxed))
+    {
+        window.native.set_size(width, height);
+    }
+}
+
+/// The one the window is on.
+pub fn monitor() -> Option<yeet_window::Monitor> {
+    window()?.native.monitor()
 }

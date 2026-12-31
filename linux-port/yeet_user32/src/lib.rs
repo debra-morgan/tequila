@@ -33,7 +33,7 @@ mod window;
 mod xinput;
 
 pub use messages::close;
-pub use window::surface;
+pub use window::{client_size, is_minimized, is_window, monitor as window_monitor, resize, surface};
 pub use xinput::xinput;
 
 type Bool = i32;

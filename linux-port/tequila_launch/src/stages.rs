@@ -239,8 +239,12 @@ fn map(launch: &Launch) -> Result<NativeTitle> {
 /// The exe and the DLLs of both folders may run in this process, which has mapped no other title.
 pub unsafe fn run(launch: &Launch) -> Result<()> {
     crate::log::to_stderr();
-    ensure!(launch.stage != Stage::Run || launch.port == PortDll::Mapped, "the title doesn't run without {PORT}");
-    ensure!(launch.stage != Stage::Run || launch.data.is_some(), "the title doesn't run without a data folder");
+    // (Tequila has folders of its own for what it writes: LARP_DATA_DIR and LARP_CACHE_DIR.)
+    let folders = ["LARP_DATA_DIR", "LARP_CACHE_DIR"].iter().all(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()));
+    ensure!(
+        launch.stage != Stage::Run || launch.data.is_some() || launch.port == PortDll::None && folders,
+        "the title doesn't run without a data folder"
+    );
     let data = launch.data.as_deref().map(|data| DataFolder::open(data, &launch.exe, &launch.title)).transpose()?;
     if let (Some(data), Some(shaders)) = (&data, &launch.shaders) {
         data.start_shaders_from(shaders)?;

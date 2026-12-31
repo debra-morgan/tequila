@@ -1,3 +1,70 @@
+diff --git a/include/private/vkd3d_native_sync_handle.h b/include/private/vkd3d_native_sync_handle.h
+index 1e5eb62c..0b9e3d76 100644
+--- a/include/private/vkd3d_native_sync_handle.h
++++ b/include/private/vkd3d_native_sync_handle.h
+@@ -32,7 +32,11 @@ typedef struct { HANDLE handle; enum vkd3d_native_sync_handle_type type; } vkd3d
+ #include <sys/eventfd.h>
+ #include <sys/poll.h>
+ #include <unistd.h>
+-typedef struct { int fd; enum vkd3d_native_sync_handle_type type; } vkd3d_native_sync_handle;
++/* tequila-linux: an event of the program is a Windows handle of its loader, set by the loader's SetEvent().
++ * Handles made in here stay eventfds, and have no os_handle. */
++typedef struct { int fd; enum vkd3d_native_sync_handle_type type; HANDLE os_handle; } vkd3d_native_sync_handle;
++typedef BOOL (WINAPI *PFN_vkd3d_set_event)(HANDLE event);
++extern PFN_vkd3d_set_event vkd3d_loader_set_event;
+ #endif
+ 
+ static inline bool vkd3d_native_sync_handle_eq(vkd3d_native_sync_handle a, vkd3d_native_sync_handle b)
+@@ -40,7 +44,7 @@ static inline bool vkd3d_native_sync_handle_eq(vkd3d_native_sync_handle a, vkd3d
+ #ifdef _WIN32
+     return a.handle == b.handle;
+ #else
+-    return a.fd == b.fd;
++    return a.fd == b.fd && a.os_handle == b.os_handle;
+ #endif
+ }
+ 
+@@ -52,6 +56,14 @@ static inline vkd3d_native_sync_handle vkd3d_native_sync_handle_wrap(HANDLE os_h
+     handle.handle = os_handle;
+     handle.type = os_handle ? type : VKD3D_NATIVE_SYNC_HANDLE_TYPE_NONE;
+ #else
++    handle.os_handle = NULL;
++    if (vkd3d_loader_set_event)
++    {
++        handle.fd = -1;
++        handle.os_handle = os_handle;
++        handle.type = os_handle ? type : VKD3D_NATIVE_SYNC_HANDLE_TYPE_NONE;
++        return handle;
++    }
+     handle.fd = (int)(intptr_t)os_handle;
+     /* Treats FD 0 as invalid. FD 0 is technically valid since it's STDIN by default.
+      * Calling code can ensure that FD 0 is not used for an eventfd()
+@@ -89,7 +101,16 @@ static inline int vkd3d_native_sync_handle_release(vkd3d_native_sync_handle hand
+     else
+         return -1;
+ #else
+-    if (handle.type != VKD3D_NATIVE_SYNC_HANDLE_TYPE_NONE)
++    if (handle.type != VKD3D_NATIVE_SYNC_HANDLE_TYPE_NONE && handle.os_handle)
++    {
++        if (!vkd3d_loader_set_event(handle.os_handle))
++        {
++            ERR("Failed to set event %p.\n", handle.os_handle);
++            return -1;
++        }
++        return 0;
++    }
++    else if (handle.type != VKD3D_NATIVE_SYNC_HANDLE_TYPE_NONE)
+     {
+         const uint64_t value = count;
+         int ret = 0;
+@@ -175,6 +196,7 @@ static inline HRESULT vkd3d_native_sync_handle_create(UINT initial,
+             hr = HRESULT_FROM_WIN32(GetLastError());
+     }
+ #else
++    handle->os_handle = NULL;
+     flags = EFD_CLOEXEC;
+     if (type == VKD3D_NATIVE_SYNC_HANDLE_TYPE_SEMAPHORE)
+         flags |= EFD_SEMAPHORE;
 diff --git a/include/vkd3d_windows.h b/include/vkd3d_windows.h
 index 09070685..532a255b 100644
 --- a/include/vkd3d_windows.h
@@ -12,7 +79,7 @@ index 09070685..532a255b 100644
  # define STDMETHODCALLTYPE __stdcall
  
 diff --git a/libs/d3d12core/main.c b/libs/d3d12core/main.c
-index fa299e33..aedbdcc7 100644
+index fa299e33..224f5e75 100644
 --- a/libs/d3d12core/main.c
 +++ b/libs/d3d12core/main.c
 @@ -33,6 +33,9 @@
@@ -25,7 +92,24 @@ index fa299e33..aedbdcc7 100644
  #include "vkd3d_platform.h"
  
  #include "debug.h"
-@@ -442,6 +445,7 @@ done:
+@@ -49,6 +52,16 @@
+ typedef IVKD3DCoreInterface d3d12core_interface;
+ HRESULT WINAPI DLLEXPORT D3D12GetInterface(REFCLSID rcslid, REFIID iid, void** debug);
+ 
++#ifndef _WIN32
++/* tequila-linux: called once, before the first device. */
++#include "vkd3d_native_sync_handle.h"
++DLLEXPORT void vkd3d_use_set_event(PFN_vkd3d_set_event set_event);
++void vkd3d_use_set_event(PFN_vkd3d_set_event set_event)
++{
++    vkd3d_loader_set_event = set_event;
++}
++#endif
++
+ static pthread_once_t library_once = PTHREAD_ONCE_INIT;
+ 
+ #ifdef _WIN32
+@@ -442,6 +455,7 @@ done:
  
      return hr;
  }
@@ -33,7 +117,7 @@ index fa299e33..aedbdcc7 100644
  
  static VkPhysicalDevice d3d12_find_physical_device(struct vkd3d_instance *instance,
          PFN_vkGetInstanceProcAddr pfn_vkGetInstanceProcAddr, struct DXGI_ADAPTER_DESC *adapter_desc)
-@@ -564,7 +568,6 @@ done:
+@@ -564,7 +578,6 @@ done:
      free(vk_physical_devices);
      return vk_physical_device;
  }
@@ -41,7 +125,7 @@ index fa299e33..aedbdcc7 100644
  
  static HRESULT vkd3d_create_instance_global(struct vkd3d_instance **out_instance)
  {
-@@ -654,6 +657,9 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+@@ -654,6 +667,9 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
      struct DXGI_ADAPTER_DESC adapter_desc;
      uint32_t vr_extension_count;
      IDXGIAdapter *dxgi_adapter;
@@ -51,7 +135,7 @@ index fa299e33..aedbdcc7 100644
  #endif
  
      static const char * const device_extensions[] =
-@@ -682,13 +688,27 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+@@ -682,13 +698,27 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
  
      passthrough_unix_environment("VKD3D_UNIX_ENV");
  #else
@@ -81,7 +165,7 @@ index fa299e33..aedbdcc7 100644
  
      memset(&device_create_info, 0, sizeof(device_create_info));
      device_create_info.minimum_feature_level = minimum_feature_level;
-@@ -721,6 +741,13 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+@@ -721,6 +751,13 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
          device_create_info.device_extensions = (const char *const *)extensions;
          device_create_info.device_extension_count = len;
      }
@@ -95,7 +179,7 @@ index fa299e33..aedbdcc7 100644
  #endif
  
      hr = vkd3d_create_device(&device_create_info, iid, device);
-@@ -735,6 +762,9 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+@@ -735,6 +772,9 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
  
  out_release_adapter:
      IDXGIAdapter_Release(dxgi_adapter);
@@ -105,3 +189,29 @@ index fa299e33..aedbdcc7 100644
  #endif
      return hr;
  }
+diff --git a/libs/vkd3d/command.c b/libs/vkd3d/command.c
+index c97af6a0..1d26782d 100644
+--- a/libs/vkd3d/command.c
++++ b/libs/vkd3d/command.c
+@@ -28,6 +28,10 @@
+ #include "vkd3d_renderdoc.h"
+ #endif
+ 
++#ifndef _WIN32
++PFN_vkd3d_set_event vkd3d_loader_set_event;
++#endif
++
+ static HRESULT d3d12_fence_signal(struct d3d12_fence *fence, struct vkd3d_fence_worker *worker, uint64_t value);
+ static void d3d12_command_queue_add_submission(struct d3d12_command_queue *queue,
+         const struct d3d12_command_queue_submission *sub);
+@@ -110,8 +114,8 @@ static bool vkd3d_driver_implicitly_syncs_host_readback(VkDriverId driver_id)
+ {
+     return driver_id == VK_DRIVER_ID_MESA_RADV ||
+             driver_id == VK_DRIVER_ID_AMD_PROPRIETARY ||
+-            driver_id == VK_DRIVER_ID_AMD_OPEN_SOURCE ||
+-            driver_id == VK_DRIVER_ID_NVIDIA_PROPRIETARY;
++            driver_id == VK_DRIVER_ID_AMD_OPEN_SOURCE;
++    /* larp test: NVIDIA takes the in-stream barrier, not a semaphore chain per submit. */
+ }
+ 
+ HRESULT vkd3d_queue_create(struct d3d12_device *device, uint32_t family_index, uint32_t queue_index,

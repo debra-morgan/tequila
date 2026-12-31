@@ -11,6 +11,7 @@
 
 mod answers;
 mod d3d12;
+mod host;
 mod data;
 mod find_main;
 mod hook;

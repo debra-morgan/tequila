@@ -49,12 +49,12 @@ fn main() -> std::process::ExitCode {
     let arguments = arguments.join(" ");
     let runs = stage == Some(Stage::Run);
     understood &= shaders.is_none() || data.is_some();
-    understood &= !runs || data.is_some() && port == PortDll::Mapped;
+    understood &= !runs || data.is_some() || port == PortDll::None;
     let (true, Some(stage), Ok([exe, title])) = (understood, stage, <[_; 2]>::try_from(paths)) else {
         eprintln!(
             "usage: tequila-linux --check|--until-entry|--until-main [--data <folder>] [--no-port] [--relocated] \
              <build/tequila.exe> <the title's folder> [-- arguments of the title]\n       \
-             tequila-linux --run --data <folder for all it writes> \
+             tequila-linux --run --no-port (with LARP_GAME_DIR, LARP_DATA_DIR and LARP_CACHE_DIR), or --data <folder for all it writes> \
              [--shaders <a shader-objects folder to start from>] [--relocated] \
              <build/tequila.exe> <the title's folder> [-- arguments of the title]"
         );
