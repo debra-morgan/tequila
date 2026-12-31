@@ -73,9 +73,9 @@ pub(super) fn can(device: &ID3D12Device) -> bool {
         if asked.is_err() || !options.DynamicDepthBiasSupported.as_bool() {
             return false;
         }
-        // (Local change: the allocator outlives the list's Close; vkd3d-proton frees the command buffer with it.)
-        let Ok(allocator) = device.CreateCommandAllocator::<ID3D12CommandAllocator>(D3D12_COMMAND_LIST_TYPE_DIRECT) else { return false };
-        let list = device.CreateCommandList::<_, _, ID3D12GraphicsCommandList>(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None);
+        let list = device
+            .CreateCommandAllocator::<ID3D12CommandAllocator>(D3D12_COMMAND_LIST_TYPE_DIRECT)
+            .and_then(|a| device.CreateCommandList::<_, _, ID3D12GraphicsCommandList>(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &a, None));
         list.is_ok_and(|list| list.cast::<ID3D12GraphicsCommandList9>().is_ok() && list.Close().is_ok())
     }
 }
