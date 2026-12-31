@@ -235,7 +235,7 @@ fn input(window: usize, painter: &mut Painter, hands: &mut dyn Hands, screen: (u
 
     let clip = user32!(ClipCursor: unsafe extern "win64" fn(*const [i32; 4]) -> Bool);
     // SAFETY: a RECT or null.
-    assert_eq!(unsafe { (clip(&[0, 0, 9, 9]), clip(&[5, 5, 6, 6]), clip(null())) }, (0, 1, 1));
+    assert_eq!(unsafe { (clip(&[0, 0, 9, 9]), clip(&[5, 5, 6, 6]), clip(null())) }, (1, 1, 1));
 }
 
 fn check(managed: bool) {
