@@ -1,0 +1,13 @@
+diff --git a/include/vkd3d_windows.h b/include/vkd3d_windows.h
+index 09070685..532a255b 100644
+--- a/include/vkd3d_windows.h
++++ b/include/vkd3d_windows.h
+@@ -175,7 +175,7 @@ typedef struct SECURITY_ATTRIBUTES SECURITY_ATTRIBUTES;
+ # define CONTAINING_RECORD(address, type, field) \
+         ((type *)((char *)(address) - offsetof(type, field)))
+ 
+-# define __stdcall
++# define __stdcall __attribute__((ms_abi))
+ # define WINAPI __stdcall
+ # define STDMETHODCALLTYPE __stdcall
+ 
