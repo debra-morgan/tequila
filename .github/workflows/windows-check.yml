@@ -1,0 +1,65 @@
+# A test only, not for a pull request: does the native part build on Windows, before and after the MinGW change? It publishes nothing.
+name: Windows check
+on:
+  push:
+    branches: [windows-check]
+permissions:
+  contents: read
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: msvc-main, target: x86_64-pc-windows-msvc, ref: 156812b6f3e60a0e2d64b6d2520353837cd9ad59 }
+          - { name: msvc-pr, target: x86_64-pc-windows-msvc, ref: 3ca20c116abdf4805c5fc898c963215f5f74e4ba }
+          - { name: gnullvm-pr, target: x86_64-pc-windows-gnullvm, ref: 3ca20c116abdf4805c5fc898c963215f5f74e4ba }
+          - { name: gnu-clang-pr, target: x86_64-pc-windows-gnu, ref: 3ca20c116abdf4805c5fc898c963215f5f74e4ba }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: llvm-mingw
+        if: matrix.name == 'gnullvm-pr'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'llvm-mingw-20261215-ucrt-x86_64'
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$name.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797') { throw 'Another file than expected.' }
+          Expand-Archive $zip $env:RUNNER_TEMP
+          $root = (Join-Path $env:RUNNER_TEMP $name) -replace '\\', '/'
+          Add-Content $env:GITHUB_PATH "$root/bin"
+          Add-Content $env:GITHUB_ENV 'CXXSTDLIB_STATIC=1'
+          Add-Content $env:GITHUB_ENV "RUSTFLAGS=-C target-cpu=x86-64-v3 -C target-feature=+crt-static -L native=$root/x86_64-w64-mingw32/lib"
+      - name: Clang for the gnu target
+        if: matrix.name == 'gnu-clang-pr'
+        shell: pwsh
+        run: |
+          Add-Content $env:GITHUB_ENV 'CC_x86_64_pc_windows_gnu=clang'
+          Add-Content $env:GITHUB_ENV 'CXX_x86_64_pc_windows_gnu=clang++'
+          Add-Content $env:GITHUB_ENV 'RUSTFLAGS=-C target-cpu=x86-64-v3'
+      - name: Settings of the release build
+        if: startsWith(matrix.name, 'msvc')
+        shell: pwsh
+        run: Add-Content $env:GITHUB_ENV 'RUSTFLAGS=-C target-cpu=x86-64-v3'
+      - name: Build
+        shell: pwsh
+        working-directory: native
+        env:
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          TEQUILA_BUILD_ID: windows-check
+        run: |
+          rustup target add ${{ matrix.target }}
+          rustc -vV
+          cargo build --release --locked -p tequila-game --lib --target ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked -p tequila-game --bin tequila-native --target ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem target/${{ matrix.target }}/release/tequila* -File | Format-Table Name, Length
